@@ -1,0 +1,118 @@
+# quirewise-txt
+
+The text-family providers of the Quirewise v0.4 contract, and the reference
+implementation of the provider SDK: plain text (read/write), HTML (read/write) and
+Markdown (read/write).
+
+`Quirewise::Txt` is an independent, MIT-licensed C11 library. It depends only on
+`Quirewise::Core`.
+
+## What it does
+
+| Provider | Formats | Read | Write | Tier / quality |
+|---|---|---|---|---|
+| `txt` | `.txt`, `.text` | T1/A | T1/A | R1 + R2 |
+| `html` | `.html`, `.htm`, `.xhtml` | T1/A | T1/A | R1 + R2 |
+| `md` | `.md`, `.markdown`, `.mdown` | T1/A | T1/A | R1 + R2 |
+
+### Plain text
+
+- **Read** — UTF-8 plain text (optional BOM) into the Flow view: one paragraph
+  block per non-empty line, one `page_break` block per form feed. CRLF and lone
+  CR are normalised to LF.
+- **Write** — Flow view to UTF-8 plain text: text runs are preserved, tables
+  are flattened to tab-separated lines, and page breaks are written as form
+  feeds.
+- **Repair** — R1 handles BOM and line-ending normalisation; R2 replaces
+  malformed UTF-8 with U+FFFD, adds a warning and records a repair action. R3 is
+  not promised for plain text.
+
+### HTML (read)
+
+Hand-written tolerant HTML 4/5 subset parser: headings, paragraphs, lists
+(nested, ordered/unordered), tables (`th`/`td`, `colspan`/`rowspan`), code
+blocks with a `language-*` class, blockquotes, figures and images, inline
+styles (bold/italic/underline/strikethrough/sub/sup/code), links, entities,
+`<title>`/`<html lang>`/`<meta>` metadata, skipped `script`/`style`/`noscript`
+content, and repair (R1/R2) for unclosed or truncated markup. Non-UTF-8
+`<meta charset>` declarations are reported as a warning; charset conversion
+arrives with the core charset layer.
+
+### Markdown (read)
+
+Hand-written CommonMark subset + GFM tables: ATX and setext headings, fenced
+and indented code, blockquotes, nested bullet/ordered lists, GFM tables,
+thematic breaks, inline emphasis/strikethrough/code, links, images, autolinks,
+backslash escapes, hard/soft line breaks, and optional YAML front matter mapped
+to metadata. An unclosed code fence is closed at EOF with a warning and a
+repair action.
+
+Capability as declared by the plain text descriptor (HTML/Markdown declare the
+same read tier and repair levels, without a writer):
+
+| Direction | Views | Tier | Quality | Repair |
+|---|---|---|---|---|
+| read | flow | T1 | A | R1, R2 |
+| write (txt) | flow | T1 | A | — |
+
+The TXT writer preserves `text`; layout, styles, table structure, images, links
+and metadata are declared lost by the core loss accounting. HTML and Markdown
+are read-only until G3 adds their writers.
+
+## Build and test
+
+```powershell
+# in the workspace, against the sibling core source tree
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+      -DQUIREWISE_CORE_SOURCE_DIR=../quirewise-core
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Against an installed core:
+
+```powershell
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<core-install-prefix>
+```
+
+## Use
+
+```c
+#include "quirewise/txt/txt.h"
+
+int main(void)
+{
+    QwError error;
+    if (quirewise_txt_register_all(&error) != QW_STATUS_OK) {
+        return 1;
+    }
+    /* now the registry knows txt (read/write), html (read) and md (read) */
+
+    QwReadOptions options;
+    qw_read_options_init(&options);
+    options.format_hint = "txt";
+
+    QwSource source;
+    QwDocument *document = NULL;
+    QwReport *report = qw_report_create();
+    qw_source_file("input.txt", &source, &error);
+    int status = qw_read(&source, &options, &document, report);
+    qw_source_close(&source);
+    /* ... */
+    qw_document_free(document);
+    qw_report_destroy(report);
+    return status == QW_STATUS_OK ? 0 : 1;
+}
+```
+
+Registration is static and idempotent: call `quirewise_txt_register_all` once
+from the composition root. Plain text and Markdown have no magic rule, so the
+caller supplies a format hint or an extension hint; content detection still wins
+whenever a provider recognises the bytes (HTML claims doctype/`<html` prefixes).
+
+## Status
+
+G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
+read targets, with their writers scheduled for G3. The package is the seed of the
+future `quirewise-text` family package, which will also own RTF (see
+`docs/plan/v0.4/adr/ADR-0001-repository-topology-and-migration.md`).

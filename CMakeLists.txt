@@ -1,0 +1,133 @@
+﻿cmake_minimum_required(VERSION 3.21)
+project(QuirewiseTxt VERSION 0.5.0 LANGUAGES C)
+
+option(QUIREWISE_BUILD_SHARED "Build Quirewise libraries as shared libraries" OFF)
+
+if(QUIREWISE_BUILD_SHARED)
+    set(QW_LIBRARY_TYPE SHARED)
+else()
+    set(QW_LIBRARY_TYPE STATIC)
+endif()
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+include(CTest)
+
+if(NOT TARGET Quirewise::Core)
+    if(QUIREWISE_CORE_SOURCE_DIR)
+        add_subdirectory("${QUIREWISE_CORE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/quirewise-core")
+    else()
+        find_package(QuirewiseCore CONFIG REQUIRED)
+    endif()
+endif()
+
+file(GLOB_RECURSE QW_TXT_ABSORBED CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/*.c")
+
+add_library(quirewise_txt ${QW_LIBRARY_TYPE}
+    src/txt.c
+    src/text_common.c
+    src/text_html_write.c
+    src/text_md_write.c
+    src/text_family.c
+    src/html.c
+    src/markdown.c
+    src/text_provider.c
+    src/text_reader.c
+    ${QW_TXT_ABSORBED})
+add_library(Quirewise::Txt ALIAS quirewise_txt)
+set_target_properties(quirewise_txt PROPERTIES
+    EXPORT_NAME Txt
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON)
+target_compile_features(quirewise_txt PUBLIC c_std_11)
+target_include_directories(quirewise_txt
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src/core"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src/formats/text"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src/formats/spreadsheet"
+    PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+if(NOT TARGET Quirewise::Base)
+    if(QUIREWISE_BASE_SOURCE_DIR)
+        add_subdirectory("${QUIREWISE_BASE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/quirewise-base")
+    else()
+        find_package(QuirewiseBase CONFIG REQUIRED)
+    endif()
+endif()
+target_compile_definitions(quirewise_txt PRIVATE
+    QUIREWISE_STANDALONE_PLAIN_TEXT_PARSER=1
+    QUIREWISE_TXT_STANDALONE_PLAIN_TEXT_PARSER=1)
+target_link_libraries(quirewise_txt PUBLIC Quirewise::Core PRIVATE Quirewise::Base)
+
+if(MSVC)
+    target_compile_options(quirewise_txt PRIVATE /W4)
+else()
+    target_compile_options(quirewise_txt PRIVATE -Wall -Wextra -Wpedantic
+        -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+endif()
+
+install(TARGETS quirewise_txt EXPORT QuirewiseTxtTargets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(EXPORT QuirewiseTxtTargets
+    FILE QuirewiseTxtTargets.cmake
+    NAMESPACE Quirewise::
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/QuirewiseTxt")
+
+configure_package_config_file(
+    cmake/QuirewiseTxtConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtConfig.cmake"
+    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/QuirewiseTxt")
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtConfigVersion.cmake"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/QuirewiseTxt")
+
+if(BUILD_TESTING)
+    add_executable(quirewise_txt_test tests/txt_test.c)
+    target_compile_features(quirewise_txt_test PRIVATE c_std_11)
+    target_link_libraries(quirewise_txt_test PRIVATE Quirewise::Txt)
+    add_test(NAME quirewise_txt COMMAND quirewise_txt_test)
+
+    foreach(_qw_text_test IN ITEMS html_to_markdown_test markdown_render_test text_fuzz_smoke)
+        add_executable(quirewise_text_${_qw_text_test} tests/${_qw_text_test}.c)
+        target_compile_features(quirewise_text_${_qw_text_test} PRIVATE c_std_11)
+        target_include_directories(quirewise_text_${_qw_text_test} PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src/core"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/v03/text/src/formats/text")
+        target_link_libraries(quirewise_text_${_qw_text_test} PRIVATE Quirewise::Txt)
+        add_test(NAME quirewise_text_${_qw_text_test} COMMAND quirewise_text_${_qw_text_test})
+    endforeach()
+
+    add_executable(quirewise_html_test tests/html_test.c)
+    target_compile_features(quirewise_html_test PRIVATE c_std_11)
+    target_link_libraries(quirewise_html_test PRIVATE Quirewise::Txt)
+    add_test(NAME quirewise_html COMMAND quirewise_html_test)
+
+    add_executable(quirewise_text_write_test tests/write_test.c)
+    target_compile_features(quirewise_text_write_test PRIVATE c_std_11)
+    target_link_libraries(quirewise_text_write_test PRIVATE Quirewise::Txt)
+    add_test(NAME quirewise_text_write COMMAND quirewise_text_write_test)
+
+    add_executable(quirewise_markdown_test tests/markdown_test.c)
+    target_compile_features(quirewise_markdown_test PRIVATE c_std_11)
+    target_link_libraries(quirewise_markdown_test PRIVATE Quirewise::Txt)
+    add_test(NAME quirewise_markdown COMMAND quirewise_markdown_test)
+endif()
+
+if(QUIREWISE_BUILD_SHARED AND WIN32)
+    set_target_properties(quirewise_txt PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
+
