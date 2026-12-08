@@ -5,7 +5,7 @@
 #include "../../core/text_buffer.h"
 
 #include <quirewise/txt/internal/rst.h>
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -2,7 +2,7 @@
 
 #include "markdown_parser.h"
 #include "quirewise/txt/internal/markdown.h"
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 
 #include <stdio.h>
 #include <stdlib.h>

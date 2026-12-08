@@ -1,7 +1,7 @@
 #include "quirewise/txt/internal/plain_text.h"
 
 #include "txt_format.h"
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 
 #include <stdlib.h>
 

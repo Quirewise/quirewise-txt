@@ -1,7 +1,7 @@
 #include "quirewise/txt/internal/markdown.h"
 
 #include "markdown_parser.h"
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 
 #include <stdlib.h>
 #include <string.h>

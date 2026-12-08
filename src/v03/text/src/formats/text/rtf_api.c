@@ -1,6 +1,6 @@
 #include "quirewise/txt/internal/rtf.h"
 
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 #include "rtf_parser.h"
 
 #include <stdlib.h>

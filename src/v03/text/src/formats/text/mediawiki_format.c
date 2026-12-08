@@ -5,7 +5,7 @@
 #include "../../core/text_buffer.h"
 
 #include <quirewise/txt/internal/mediawiki.h>
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 
 #include <stdint.h>
 #include <stdio.h>

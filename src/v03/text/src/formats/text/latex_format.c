@@ -5,7 +5,7 @@
 #include "../../core/text_buffer.h"
 
 #include <quirewise/txt/internal/latex.h>
-#include "quirewise/base/status.h"
+#include "quirewise/types/status.h"
 
 #include <limits.h>
 #include <stdint.h>

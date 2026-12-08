@@ -1,6 +1,6 @@
 #include "rtf_picture_parser.h"
 
-#include "quirewise/base/format.h"
+#include "quirewise/types/format.h"
 
 #include <stdint.h>
 #include <stdlib.h>

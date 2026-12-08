@@ -1,7 +1,7 @@
 #ifndef QUIREWISE_TXT_SUBTITLE_DOCUMENT_INTERNAL_H
 #define QUIREWISE_TXT_SUBTITLE_DOCUMENT_INTERNAL_H
 
-#include "quirewise/base/format.h"
+#include "quirewise/types/format.h"
 
 enum {
     QW_SUBTITLE_MAX_CUES = 1000000u,
