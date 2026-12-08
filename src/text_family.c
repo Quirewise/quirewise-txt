@@ -5,7 +5,7 @@
  * composition root performs exactly one registration call per package and the
  * provider implementations stay independent.
  */
-int quirewise_txt_register_all(QwError *error) {
+QwStatus quirewise_txt_register_all(QwError *error) {
     int status;
     status = quirewise_txt_register(error);
     if (status != QW_STATUS_OK) {

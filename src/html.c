@@ -3143,6 +3143,6 @@ const QwProvider *quirewise_html_provider(void) {
     return &qw_html_provider_descriptor;
 }
 
-int quirewise_html_register(QwError *error) {
+QwStatus quirewise_html_register(QwError *error) {
     return qw_registry_register(&qw_html_provider_descriptor, error);
 }

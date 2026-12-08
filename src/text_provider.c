@@ -394,7 +394,7 @@ const QwProvider *quirewise_text_provider(void) {
     return &qw_text_provider_descriptor;
 }
 
-int quirewise_text_register(QwError *error) {
+QwStatus quirewise_text_register(QwError *error) {
     return qw_registry_register(&qw_text_provider_descriptor, error);
 }
 

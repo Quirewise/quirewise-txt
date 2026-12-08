@@ -21,20 +21,20 @@ extern "C" {
 
 /* Plain text. */
 QW_API const QwProvider *quirewise_txt_provider(void);
-QW_API int quirewise_txt_register(QwError *error);
+QW_API QwStatus quirewise_txt_register(QwError *error);
 
 /* HTML (UTF-8, entities, headings, paragraphs, lists, tables, figures, inline
  * styles and links). Read/write tier T1, quality A, repair R1/R2. */
 QW_API const QwProvider *quirewise_html_provider(void);
-QW_API int quirewise_html_register(QwError *error);
+QW_API QwStatus quirewise_html_register(QwError *error);
 
 /* Markdown (ATX/setext headings, lists, fenced code, blockquotes, GFM tables,
  * emphasis, links and images). Read/write tier T1, quality A, repair R1/R2. */
 QW_API const QwProvider *quirewise_markdown_provider(void);
-QW_API int quirewise_markdown_register(QwError *error);
+QW_API QwStatus quirewise_markdown_register(QwError *error);
 
 /* Registers every provider in the package. Idempotent. */
-QW_API int quirewise_txt_register_all(QwError *error);
+QW_API QwStatus quirewise_txt_register_all(QwError *error);
 
 #ifdef __cplusplus
 }

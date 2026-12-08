@@ -422,6 +422,6 @@ const QwProvider *quirewise_txt_provider(void) {
     return &qw_txt_provider_descriptor;
 }
 
-int quirewise_txt_register(QwError *error) {
+QwStatus quirewise_txt_register(QwError *error) {
     return qw_registry_register(&qw_txt_provider_descriptor, error);
 }

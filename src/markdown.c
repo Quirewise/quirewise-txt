@@ -2405,6 +2405,6 @@ const QwProvider *quirewise_markdown_provider(void) {
     return &qw_markdown_provider_descriptor;
 }
 
-int quirewise_markdown_register(QwError *error) {
+QwStatus quirewise_markdown_register(QwError *error) {
     return qw_registry_register(&qw_markdown_provider_descriptor, error);
 }
