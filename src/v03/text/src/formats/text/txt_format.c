@@ -1,7 +1,7 @@
 #include "format_registry.h"
 #include "../../core/byte_utils.h"
 #include "txt_format.h"
-#include <quirewise/base/charset.h>
+#include "quirewise/charset/charset.h"
 
 
 #include <limits.h>
@@ -109,29 +109,29 @@ static int txt_is_valid_utf8(const uint8_t *data, size_t size)
 static int txt_decode_gbk(const uint8_t *data, size_t size,
                           uint8_t **out_data, size_t *out_size)
 {
-    QwBaseCharsetStatus charset_status;
+    QwStatus charset_status;
     size_t converted_size = 0u;
     uint8_t *utf8;
     *out_data = NULL;
     *out_size = 0;
     if (!size) return QW_STATUS_OK;
-    charset_status = qwbase_charset_convert("GBK", "UTF-8", data, size,
+    charset_status = qwcharset_convert("GBK", "UTF-8", data, size,
                                         NULL, 0u, out_size);
-    if (charset_status == QWBASE_CHARSET_ERR_UNSUPPORTED_ENCODING ||
-        charset_status == QWBASE_CHARSET_ERR_RESOURCE_LIMIT ||
+    if (charset_status == QW_STATUS_ERR_UNSUPPORTED ||
+        charset_status == QW_STATUS_ERR_RESOURCE_LIMIT ||
         *out_size == SIZE_MAX) return QW_STATUS_ERR_UNSUPPORTED;
-    if (charset_status != QWBASE_CHARSET_OK) return QW_STATUS_ERR_DECODE;
+    if (charset_status != QW_STATUS_OK) return QW_STATUS_ERR_DECODE;
     utf8 = (uint8_t *)malloc(*out_size ? *out_size : 1u);
     if (!utf8) {
         *out_size = 0u;
         return QW_STATUS_ERR_OUT_OF_MEMORY;
     }
-    charset_status = qwbase_charset_convert("GBK", "UTF-8", data, size,
+    charset_status = qwcharset_convert("GBK", "UTF-8", data, size,
                                         utf8, *out_size, &converted_size);
-    if (charset_status != QWBASE_CHARSET_OK || converted_size != *out_size) {
+    if (charset_status != QW_STATUS_OK || converted_size != *out_size) {
         free(utf8);
         *out_size = 0u;
-        return charset_status == QWBASE_CHARSET_ERR_RESOURCE_LIMIT
+        return charset_status == QW_STATUS_ERR_RESOURCE_LIMIT
             ? QW_STATUS_ERR_UNSUPPORTED : QW_STATUS_ERR_DECODE;
     }
     *out_data = utf8;

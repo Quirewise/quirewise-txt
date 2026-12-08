@@ -52,17 +52,24 @@ target_include_directories(quirewise_txt
     PUBLIC
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-if(NOT TARGET Quirewise::Base)
-    if(QUIREWISE_BASE_SOURCE_DIR)
-        add_subdirectory("${QUIREWISE_BASE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/quirewise-base")
+if(NOT TARGET Quirewise::Types)
+    if(QUIREWISE_TYPES_SOURCE_DIR)
+        add_subdirectory("${QUIREWISE_TYPES_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/quirewise-types")
     else()
-        find_package(QuirewiseBase CONFIG REQUIRED)
+        find_package(QuirewiseTypes CONFIG REQUIRED)
+    endif()
+endif()
+if(NOT TARGET Quirewise::Charset)
+    if(QUIREWISE_CHARSET_SOURCE_DIR)
+        add_subdirectory("${QUIREWISE_CHARSET_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/quirewise-charset")
+    else()
+        find_package(QuirewiseCharset CONFIG REQUIRED)
     endif()
 endif()
 target_compile_definitions(quirewise_txt PRIVATE
     QUIREWISE_STANDALONE_PLAIN_TEXT_PARSER=1
     QUIREWISE_TXT_STANDALONE_PLAIN_TEXT_PARSER=1)
-target_link_libraries(quirewise_txt PUBLIC Quirewise::Core PRIVATE Quirewise::Base)
+target_link_libraries(quirewise_txt PUBLIC Quirewise::Core PRIVATE Quirewise::Types Quirewise::Charset)
 
 if(MSVC)
     target_compile_options(quirewise_txt PRIVATE /W4)

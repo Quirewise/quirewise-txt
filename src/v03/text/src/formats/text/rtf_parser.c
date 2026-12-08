@@ -2,7 +2,7 @@
 #include "../../core/text_buffer.h"
 #include "rtf_parser.h"
 #include "rtf_picture_parser.h"
-#include <quirewise/base/charset.h>
+#include "quirewise/charset/charset.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -173,7 +173,7 @@ static int rtf_decode_ansi(QwRtfParser *parser,
     size_t utf8_size = 0u;
     size_t converted_size = 0u;
     uint8_t *utf8;
-    QwBaseCharsetStatus status;
+    QwStatus status;
     int codepage;
     if (!size || parser->state.suppress || parser->state.hidden) return 1;
     codepage = parser->state.codepage > 0 ? parser->state.codepage : 1252;
@@ -184,14 +184,14 @@ static int rtf_decode_ansi(QwRtfParser *parser,
     } else {
         (void)snprintf(codepage_name, sizeof(codepage_name), "CP%d", codepage);
     }
-    status = qwbase_charset_convert(codepage_name, "UTF-8", data, size,
+    status = qwcharset_convert(codepage_name, "UTF-8", data, size,
                                 NULL, 0u, &utf8_size);
-    if (status != QWBASE_CHARSET_OK || utf8_size == SIZE_MAX) return 0;
+    if (status != QW_STATUS_OK || utf8_size == SIZE_MAX) return 0;
     utf8 = (uint8_t *)malloc(utf8_size ? utf8_size : 1u);
     if (!utf8) return 0;
-    status = qwbase_charset_convert(codepage_name, "UTF-8", data, size,
+    status = qwcharset_convert(codepage_name, "UTF-8", data, size,
                                 utf8, utf8_size, &converted_size);
-    if (status != QWBASE_CHARSET_OK || converted_size != utf8_size) {
+    if (status != QW_STATUS_OK || converted_size != utf8_size) {
         free(utf8);
         return 0;
     }
