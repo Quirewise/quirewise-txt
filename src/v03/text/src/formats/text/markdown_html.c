@@ -511,7 +511,6 @@ QwMarkdownStatus qwtxt_markdown_from_html(const void *html, size_t size,
     int table_open = 0;
     int table_row_open = 0;
     int table_header_done = 0;
-    int table_cell_open = 0;
     int table_cells = 0;
     int table_align[64];
     int table_align_columns = 0;
@@ -666,7 +665,6 @@ QwMarkdownStatus qwtxt_markdown_from_html(const void *html, size_t size,
                         if (!md_append(&out, " |\n", 3u))
                             goto out_of_memory;
                         table_row_open = 0;
-                        table_cell_open = 0;
                     }
                     if (!table_header_done && table_cells > 0) {
                         int cell;
@@ -838,7 +836,6 @@ QwMarkdownStatus qwtxt_markdown_from_html(const void *html, size_t size,
                 if (!md_append(&out, "| ", 2u)) goto out_of_memory;
                 table_row_open = 1;
                 table_cells = 0;
-                table_cell_open = 0;
             } else if (md_name_equal((const uint8_t *)tag.name,
                                      strlen(tag.name), "td") ||
                        md_name_equal((const uint8_t *)tag.name,
