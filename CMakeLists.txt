@@ -31,6 +31,8 @@ add_library(quirewise_txt ${QW_LIBRARY_TYPE}
     src/text_md_write.c
     src/text_family.c
     src/html.c
+    src/html_tokenizer.c
+    src/html_elements.c
     src/markdown.c
     src/markdown_inline.c
     src/markdown_verbatim.c
