@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.21)
 project(QuirewiseTxt VERSION 0.9.0 LANGUAGES C)
 
 option(QUIREWISE_BUILD_SHARED "Build Quirewise libraries as shared libraries" OFF)
@@ -31,7 +31,12 @@ add_library(quirewise_txt ${QW_LIBRARY_TYPE}
     src/text_md_write.c
     src/text_family.c
     src/html.c
+    src/html_tokenizer.c
+    src/html_elements.c
     src/markdown.c
+    src/markdown_inline.c
+    src/markdown_verbatim.c
+    src/markdown_blocks.c
     src/text_provider.c
     src/text_reader.c
     ${QW_TXT_ABSORBED})
@@ -82,7 +87,8 @@ install(TARGETS quirewise_txt EXPORT QuirewiseTxtTargets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    PATTERN "internal" EXCLUDE)
 install(EXPORT QuirewiseTxtTargets
     FILE QuirewiseTxtTargets.cmake
     NAMESPACE Quirewise::
@@ -137,4 +143,3 @@ endif()
 if(QUIREWISE_BUILD_SHARED AND WIN32)
     set_target_properties(quirewise_txt PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 endif()
-

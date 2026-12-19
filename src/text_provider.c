@@ -386,7 +386,7 @@ static const QwProvider qw_text_provider_descriptor = {
     {NULL, 0, QW_VIEW_MASK(QW_VIEW_FLOW), QW_VIEW_MASK(QW_VIEW_FLOW), 0,
      QW_TIER_T3, QW_QUALITY_C, NULL},
     {0, 0, 0, 0, 0, 0, 0},
-    {"conformance/text", NULL, 0, "reports/text.json"},
+    {"corpus/quirewise-txt/text@1.0", NULL, 0, "reports/quirewise-txt/text.json"},
     qw_text_magic,
     sizeof(qw_text_magic) / sizeof(qw_text_magic[0])};
 

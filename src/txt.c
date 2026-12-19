@@ -414,7 +414,7 @@ static const QwProvider qw_txt_provider_descriptor = {
     {qw_txt_targets, 1, QW_VIEW_MASK(QW_VIEW_FLOW), QW_VIEW_MASK(QW_VIEW_FLOW),
      QW_FEATURE_TEXT, QW_TIER_T1, QW_QUALITY_A, qw_txt_write},
     {0, 0, 0, 0, 0, 0, 0},
-    {"conformance/txt", qw_txt_oracles, 1, "reports/txt.json"},
+    {"corpus/quirewise-txt/txt@1.0", qw_txt_oracles, 1, "reports/quirewise-txt/txt.json"},
     NULL,
     0};
 

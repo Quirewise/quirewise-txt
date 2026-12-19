@@ -1091,7 +1091,7 @@ static int latex_path_probe(const char *path)
 
 static int latex_open_layout(const void *input, size_t input_size,
                              QwInputFormat input_format,
-                             const QwConvertOptions *options,
+                             const QwLegacyConvertOptions *options,
                              QwLayoutDocument *out_document,
                              QwConvertReport *report)
 {

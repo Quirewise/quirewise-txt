@@ -1,0 +1,376 @@
+{
+ "schema_version": "1.0",
+ "description": "Quirewise corpus owned by quirewise-txt.",
+ "entries": [
+  {
+   "id": "txt-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee",
+   "size": 11,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "basic two paragraphs",
+   "path": "tests/fixtures/ci/txt/basic.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-02",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "4c54de34aae115d76344fb4153759b13a3dfd55faea120eeb1bc1a6be842bd7d",
+   "size": 10,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "blank lines are not paragraphs",
+   "path": "tests/fixtures/ci/txt/blank-lines.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-03",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "e332c942ada1c690182896409d1e38def25428e6c36e451b8bca82f3598a9c1a",
+   "size": 31,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "utf-8 multibyte paragraphs",
+   "path": "tests/fixtures/ci/txt/unicode.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-04",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "a77ae1b291c585791133ff8c3871732f6418f229d49a02a3248f776f7b4f08c9",
+   "size": 16,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "crlf line endings are normalised",
+   "path": "tests/fixtures/ci/txt/crlf.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-05",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "f9321f10913b126c5c0fb89f8f4d0f4ddb95167a3a21d6b572afdfadeb8ed090",
+   "size": 12,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "utf-8 bom is stripped",
+   "path": "tests/fixtures/ci/txt/bom.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-06",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "632e8c5799865ca40a2caa89bd3645b56daa3ae81a1d8013c2ee4a408a2464d6",
+   "size": 18,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "form feed becomes a page break block",
+   "path": "tests/fixtures/ci/txt/formfeed.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-07",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0,
+   "format": "txt",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "empty input is a valid empty document",
+   "path": "tests/fixtures/ci/txt/empty.txt",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-08",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "a9f9db96109ad7c86183c36df3830ba275793f6bc8f9646ad2446edaceff8bce",
+   "size": 23,
+   "format": "txt",
+   "category": "damaged",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "invalid utf-8 is rejected without repair and recovered with R2",
+   "path": "tests/fixtures/damaged/txt/invalid-utf8.txt",
+   "expect": {
+    "read_ok": false,
+    "repair_level": "R2",
+    "repair_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "html-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "ed21744b4c69ea0518760b4ed292be149241a71644a44fb1f5b4b03732d720b0",
+   "size": 860,
+   "format": "html",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "完整 HTML：标题、段落、列表、表格、代码、引用、图、实体",
+   "path": "tests/fixtures/ci/html/basic.html",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "html-02",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "433b0ea6311e2e8b9a3844794266a2c8d4910295eaca0b3a95a98798f8fe5b90",
+   "size": 45,
+   "format": "html",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "未闭合标签的容错读取",
+   "path": "tests/fixtures/ci/html/unclosed.html",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "md-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "98f2d538b8d1f2a7373a9b98962b19ee9bcb317fccfe2ed9d8dc4f691740c7e4",
+   "size": 191,
+   "format": "md",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "完整 Markdown：标题、列表、代码、表格、引用、链接、图片",
+   "path": "tests/fixtures/ci/md/basic.md",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "md-02",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "4845a6cb564cf06789a2749c5ab21d4ba1fab1790eb188efcfc52253af178a79",
+   "size": 67,
+   "format": "md",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "YAML front matter 映射到 metadata",
+   "path": "tests/fixtures/ci/md/front-matter.md",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "html-03",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "681af266c56ba77d26ecdf82c18bd9d32fa5ef725dc9859e3098eef94eec346d",
+   "size": 32,
+   "format": "html",
+   "category": "damaged",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "截断的 HTML 标签，R2 打捞",
+   "path": "tests/fixtures/damaged/html/truncated.html",
+   "expect": {
+    "read_ok": true,
+    "repair_level": "R2",
+    "repair_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "md-03",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "83b10ce9eefff286e8609e573a71f0be00afa82c17ef36b497a9777fa2e6eada",
+   "size": 47,
+   "format": "md",
+   "category": "damaged",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "未闭合代码围栏，R2 在 EOF 处闭合",
+   "path": "tests/fixtures/damaged/md/unclosed-fence.md",
+   "expect": {
+    "read_ok": true,
+    "repair_level": "R2",
+    "repair_ok": true,
+    "convert_targets": [
+     "txt"
+    ]
+   }
+  },
+  {
+   "id": "txt-damaged-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "75ca32ae6c97eb6f3859d0062d555c7d2694036069ee298d28d06cc74cfc222b",
+   "size": 23,
+   "format": "txt",
+   "category": "damaged",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "TXT 含 NUL 填充；R1 去除 NUL",
+   "path": "tests/fixtures/damaged/txt/nul-padded.txt",
+   "expect": {
+    "read_ok": true,
+    "repair_level": "R1",
+    "repair_ok": true,
+    "convert_targets": []
+   }
+  },
+  {
+   "id": "html-damaged-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "ff2673cd5682f44d78c6e2d55bede29a4e31d26fa90c3603931e63c382bcede6",
+   "size": 33,
+   "format": "html",
+   "category": "damaged",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "HTML 未闭合标签；R1 在 EOF 闭合元素",
+   "path": "tests/fixtures/damaged/html/unclosed.html",
+   "expect": {
+    "read_ok": true,
+    "repair_level": "R1",
+    "repair_ok": true,
+    "convert_targets": []
+   }
+  },
+  {
+   "id": "md-damaged-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "83b10ce9eefff286e8609e573a71f0be00afa82c17ef36b497a9777fa2e6eada",
+   "size": 47,
+   "format": "md",
+   "category": "damaged",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "Markdown 未闭合围栏；R1 在 EOF 闭合代码块",
+   "path": "tests/fixtures/damaged/md/unclosed-fence.md",
+   "expect": {
+    "read_ok": true,
+    "repair_level": "R1",
+    "repair_ok": true,
+    "convert_targets": []
+   }
+  },
+  {
+   "id": "text-rtf-01",
+   "url": "",
+   "license": "CC0-1.0",
+   "sha256": "1861fe67ad23c3f6eb4b3973464c802e12d66e06e3321a7a3e04b2e3c4cda3cb",
+   "size": 36,
+   "format": "rtf",
+   "category": "ci",
+   "pii": false,
+   "redistribution": "redistributable",
+   "acquired_from": "synthetic",
+   "notes": "v0.4 text provider: small RTF with bold run",
+   "path": "tests/fixtures/ci/text/basic.rtf",
+   "expect": {
+    "read_ok": true,
+    "convert_targets": [
+     "txt",
+     "md",
+     "html",
+     "pdf",
+     "docx"
+    ]
+   }
+  }
+ ]
+}

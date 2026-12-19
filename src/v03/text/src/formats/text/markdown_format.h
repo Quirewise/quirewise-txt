@@ -9,7 +9,7 @@ extern const QwFormatDescriptor qwtxt_format_markdown;
 int qwtxt_markdown_format_open_layout(const void *data,
                                    size_t size,
                                    QwInputFormat input_format,
-                                   const QwConvertOptions *options,
+                                   const QwLegacyConvertOptions *options,
                                    QwLayoutDocument *out_document,
                                    QwConvertReport *report);
 

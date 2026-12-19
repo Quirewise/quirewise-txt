@@ -632,7 +632,7 @@ static int man_probe(const void *input, size_t input_size)
 
 static int man_open_layout(const void *data, size_t size,
                            QwInputFormat input_format,
-                           const QwConvertOptions *options,
+                           const QwLegacyConvertOptions *options,
                            QwLayoutDocument *out_document,
                            QwConvertReport *report)
 {

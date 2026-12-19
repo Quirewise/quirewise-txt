@@ -5,7 +5,7 @@
 #include <quirewise/txt/internal/markdown.h>
 #include <quirewise/txt/internal/mediawiki.h>
 #include <quirewise/txt/internal/org.h>
-#include <quirewise/txt/internal/plain_text.h>
+#include <quirewise/txt/plain_text.h>
 #include <quirewise/txt/internal/rst.h>
 #include <quirewise/txt/internal/rtf.h>
 #include <quirewise/txt/internal/textile.h>

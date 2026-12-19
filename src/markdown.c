@@ -5,6 +5,7 @@
 
 #include "quirewise/txt/txt.h"
 #include "text_internal.h"
+#include "markdown_private.h"
 
 /*
  * Markdown reader: a CommonMark subset plus GFM tables.
@@ -29,41 +30,17 @@ static const char *const qw_markdown_oracles[] = {"cmark", "pandoc"};
 
 /* --------------------------------------------------------------- lines --- */
 
-typedef struct QwMdLine {
-    const char *text;
-    size_t length;
-} QwMdLine;
 
-typedef struct QwMdSpan {
-    size_t offset;
-    size_t length;
-} QwMdSpan;
 
-typedef struct QwMdSpanList {
-    QwMdSpan *items;
-    size_t count;
-    size_t capacity;
-} QwMdSpanList;
+
+
+
 
 /* -------------------------------------------------------------- inline --- */
 
-typedef struct QwMdRunSpec {
-    size_t text_offset;
-    size_t text_length;
-    size_t href_offset;
-    size_t href_length;
-    uint32_t flags;
-    int has_href;
-    int is_image;
-} QwMdRunSpec;
 
-typedef struct QwMdInline {
-    QwBuffer texts;
-    QwBuffer hrefs;
-    QwMdRunSpec *runs;
-    size_t run_count;
-    size_t run_capacity;
-} QwMdInline;
+
+
 
 /* --------------------------------------------------------------- block --- */
 
@@ -77,42 +54,28 @@ typedef struct QwMdListMarker {
     char delimiter;
 } QwMdListMarker;
 
-typedef struct QwMdCtx {
-    const QwMdLine *lines;
-    size_t line_count;
-    size_t line_index;
-    QwDocumentBuilder *builder;
-    QwSection *section;
-    QwReport *report;
-    const QwReadOptions *options;
-    QwLimits limits;
-    size_t block_count;
-    size_t *list_indents;
-    size_t list_depth;
-    size_t list_capacity;
-    size_t lines_scanned;
-} QwMdCtx;
+
 
 /* --------------------------------------------------------- text helpers --- */
 
-static int qw_md_is_space(char character) {
+QW_TXT_LOCAL int qw_md_is_space(char character) {
     return character == ' ' || character == '\t';
 }
 
-static int qw_md_is_alnum(char character) {
+QW_TXT_LOCAL int qw_md_is_alnum(char character) {
     return (character >= '0' && character <= '9') ||
            (character >= 'A' && character <= 'Z') ||
            (character >= 'a' && character <= 'z');
 }
 
-static int qw_md_is_escapable(char character) {
+QW_TXT_LOCAL int qw_md_is_escapable(char character) {
     if (character < 33 || character > 126) {
         return 0;
     }
     return strchr("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", character) != NULL;
 }
 
-static int qw_md_is_blank(const char *text, size_t length) {
+QW_TXT_LOCAL int qw_md_is_blank(const char *text, size_t length) {
     size_t index;
     for (index = 0; index < length; index++) {
         if (!qw_md_is_space(text[index])) {
@@ -122,7 +85,7 @@ static int qw_md_is_blank(const char *text, size_t length) {
     return 1;
 }
 
-static void qw_md_trim(const char *text, size_t length, size_t *out_offset,
+QW_TXT_LOCAL void qw_md_trim(const char *text, size_t length, size_t *out_offset,
                        size_t *out_length) {
     size_t start = 0;
     size_t end = length;
@@ -137,7 +100,7 @@ static void qw_md_trim(const char *text, size_t length, size_t *out_offset,
 }
 
 /* Columns of leading indentation; a tab advances to the next 4-column stop. */
-static size_t qw_md_indent(const char *text, size_t length,
+QW_TXT_LOCAL size_t qw_md_indent(const char *text, size_t length,
                            size_t *out_bytes) {
     size_t columns = 0;
     size_t index = 0;
@@ -158,7 +121,7 @@ static size_t qw_md_indent(const char *text, size_t length,
 }
 
 /* Removes up to `columns` columns of leading indentation. */
-static size_t qw_md_strip_indent(const char *text, size_t length,
+QW_TXT_LOCAL size_t qw_md_strip_indent(const char *text, size_t length,
                                  size_t columns) {
     size_t consumed = 0;
     size_t index = 0;
@@ -176,13 +139,13 @@ static size_t qw_md_strip_indent(const char *text, size_t length,
     return index;
 }
 
-static int qw_md_equals(const char *text, size_t length, const char *literal) {
+QW_TXT_LOCAL int qw_md_equals(const char *text, size_t length, const char *literal) {
     size_t literal_length = strlen(literal);
     return length == literal_length &&
            (length == 0 || memcmp(text, literal, length) == 0);
 }
 
-static int qw_md_key_equals(const char *text, size_t length,
+QW_TXT_LOCAL int qw_md_key_equals(const char *text, size_t length,
                             const char *literal) {
     size_t index;
     size_t literal_length = strlen(literal);
@@ -353,18 +316,18 @@ static int qw_md_fail(QwMdCtx *ctx, QwStatus status, const char *code,
     return (int)status;
 }
 
-static int qw_md_out_of_memory(QwMdCtx *ctx) {
+QW_TXT_LOCAL int qw_md_out_of_memory(QwMdCtx *ctx) {
     return qw_md_fail(ctx, QW_STATUS_ERR_OUT_OF_MEMORY, "md/out_of_memory",
                       "cannot allocate the Markdown document");
 }
 
-static int qw_md_depth_fail(QwMdCtx *ctx) {
+QW_TXT_LOCAL int qw_md_depth_fail(QwMdCtx *ctx) {
     return qw_md_fail(ctx, QW_STATUS_ERR_RESOURCE_LIMIT, "md/depth_budget",
                       "the Markdown document exceeds the configured nesting "
                       "depth");
 }
 
-static void qw_md_warn(QwMdCtx *ctx, const char *code, const char *message,
+QW_TXT_LOCAL void qw_md_warn(QwMdCtx *ctx, const char *code, const char *message,
                        size_t line_number) {
     char location[64];
     if (ctx->report == NULL) {
@@ -375,7 +338,7 @@ static void qw_md_warn(QwMdCtx *ctx, const char *code, const char *message,
     (void)qw_report_add_warning(ctx->report, code, message, location);
 }
 
-static void qw_md_repair(QwMdCtx *ctx, QwRepairLevel level,
+QW_TXT_LOCAL void qw_md_repair(QwMdCtx *ctx, QwRepairLevel level,
                          QwDamageKind damage, const char *code,
                          const char *detail) {
     if (ctx->report == NULL) {
@@ -386,7 +349,7 @@ static void qw_md_repair(QwMdCtx *ctx, QwRepairLevel level,
 }
 
 /* Cancellation is checked once per QW_MD_CANCEL_INTERVAL consumed lines. */
-static int qw_md_tick(QwMdCtx *ctx) {
+QW_TXT_LOCAL int qw_md_tick(QwMdCtx *ctx) {
     int cancelled;
     ctx->lines_scanned++;
     if ((ctx->lines_scanned % QW_MD_CANCEL_INTERVAL) != 0u) {
@@ -403,12 +366,12 @@ static int qw_md_tick(QwMdCtx *ctx) {
                       "the read was cancelled");
 }
 
-static QwArena *qw_md_arena(QwMdCtx *ctx) {
+QW_TXT_LOCAL QwArena *qw_md_arena(QwMdCtx *ctx) {
     return qw_document_builder_arena(ctx->builder);
 }
 
 /* Copies a byte slice into the arena. Empty slices become "". */
-static char *qw_md_slice(QwArena *arena, const QwBuffer *buffer, size_t offset,
+QW_TXT_LOCAL char *qw_md_slice(QwArena *arena, const QwBuffer *buffer, size_t offset,
                          size_t length) {
     if (length == 0) {
         return qw_arena_strndup(arena, "", 0);
@@ -416,7 +379,7 @@ static char *qw_md_slice(QwArena *arena, const QwBuffer *buffer, size_t offset,
     return qw_arena_strndup(arena, (const char *)buffer->data + offset, length);
 }
 
-static void qw_md_reset_list(QwMdCtx *ctx) {
+QW_TXT_LOCAL void qw_md_reset_list(QwMdCtx *ctx) {
     ctx->list_depth = 0;
 }
 
@@ -449,7 +412,7 @@ static int qw_md_list_level(QwMdCtx *ctx, size_t indent, int *out_level) {
     return QW_STATUS_OK;
 }
 
-static int qw_md_new_block(QwMdCtx *ctx, QwBlockKind kind,
+QW_TXT_LOCAL int qw_md_new_block(QwMdCtx *ctx, QwBlockKind kind,
                            QwBlock **out_block) {
     QwBlock *block;
     if ((uint64_t)ctx->block_count >= ctx->limits.max_blocks) {
@@ -466,433 +429,7 @@ static int qw_md_new_block(QwMdCtx *ctx, QwBlockKind kind,
     return QW_STATUS_OK;
 }
 
-/* -------------------------------------------------------- inline parser --- */
 
-static void qw_md_inline_init(QwMdInline *inline_text) {
-    qw_buffer_init(&inline_text->texts);
-    qw_buffer_init(&inline_text->hrefs);
-    inline_text->runs = NULL;
-    inline_text->run_count = 0;
-    inline_text->run_capacity = 0;
-}
-
-static void qw_md_inline_free(QwMdInline *inline_text) {
-    qw_buffer_free(&inline_text->texts);
-    qw_buffer_free(&inline_text->hrefs);
-    free(inline_text->runs);
-    inline_text->runs = NULL;
-    inline_text->run_count = 0;
-    inline_text->run_capacity = 0;
-}
-
-static int qw_md_inline_new_run(QwMdInline *inline_text, uint32_t flags,
-                                int is_image, const char *href,
-                                size_t href_length, size_t *out_index) {
-    QwMdRunSpec *items;
-    QwMdRunSpec *spec;
-    size_t capacity;
-    size_t index;
-
-    if (inline_text->run_count == inline_text->run_capacity) {
-        capacity = inline_text->run_capacity == 0
-                       ? 8u
-                       : inline_text->run_capacity * 2u;
-        items = (QwMdRunSpec *)realloc(
-            inline_text->runs, capacity * sizeof(QwMdRunSpec));
-        if (items == NULL) {
-            return QW_STATUS_ERR_OUT_OF_MEMORY;
-        }
-        inline_text->runs = items;
-        inline_text->run_capacity = capacity;
-    }
-    index = inline_text->run_count++;
-    spec = &inline_text->runs[index];
-    memset(spec, 0, sizeof(*spec));
-    spec->text_offset = inline_text->texts.size;
-    spec->flags = flags;
-    spec->is_image = is_image;
-    if (href != NULL && href_length > 0) {
-        spec->has_href = 1;
-        spec->href_offset = inline_text->hrefs.size;
-        spec->href_length = href_length;
-        if (qw_buffer_append(&inline_text->hrefs, href, href_length) !=
-            QW_STATUS_OK) {
-            return QW_STATUS_ERR_OUT_OF_MEMORY;
-        }
-    }
-    *out_index = index;
-    return QW_STATUS_OK;
-}
-
-static int qw_md_inline_append(QwMdInline *inline_text, size_t *current,
-                               uint32_t flags, int is_image, const char *href,
-                               size_t href_length, const char *text,
-                               size_t length) {
-    size_t index = 0;
-    int status;
-    if (length == 0) {
-        return QW_STATUS_OK;
-    }
-    if (*current == SIZE_MAX) {
-        status = qw_md_inline_new_run(inline_text, flags, is_image, href,
-                                      href_length, &index);
-        if (status != QW_STATUS_OK) {
-            return status;
-        }
-        *current = index;
-    }
-    if (qw_buffer_append(&inline_text->texts, text, length) != QW_STATUS_OK) {
-        return QW_STATUS_ERR_OUT_OF_MEMORY;
-    }
-    inline_text->runs[*current].text_length += length;
-    return QW_STATUS_OK;
-}
-
-static int qw_md_inline_add_span(QwMdInline *inline_text, uint32_t flags,
-                                 int is_image, const char *href,
-                                 size_t href_length, const char *text,
-                                 size_t length) {
-    size_t index = 0;
-    int status = qw_md_inline_new_run(inline_text, flags, is_image, href,
-                                      href_length, &index);
-    if (status != QW_STATUS_OK) {
-        return status;
-    }
-    if (length > 0 &&
-        qw_buffer_append(&inline_text->texts, text, length) != QW_STATUS_OK) {
-        return QW_STATUS_ERR_OUT_OF_MEMORY;
-    }
-    inline_text->runs[index].text_length = length;
-    return QW_STATUS_OK;
-}
-
-static int qw_md_code_span(const char *text, size_t length, size_t start,
-                           size_t *out_content, size_t *out_length,
-                           size_t *out_end) {
-    size_t run = 1;
-    size_t index;
-    while (start + run < length && text[start + run] == '`') {
-        run++;
-    }
-    index = start + run;
-    while (index < length) {
-        if (text[index] == '`') {
-            size_t close_run = 1;
-            while (index + close_run < length &&
-                   text[index + close_run] == '`') {
-                close_run++;
-            }
-            if (close_run == run) {
-                *out_content = start + run;
-                *out_length = index - (start + run);
-                *out_end = index + run;
-                return 1;
-            }
-            index += close_run;
-        } else {
-            index++;
-        }
-    }
-    return 0;
-}
-
-static int qw_md_autolink(const char *text, size_t length, size_t start,
-                          size_t *out_url, size_t *out_end) {
-    size_t index = start + 1;
-    size_t begin = index;
-    while (index < length) {
-        char character = text[index];
-        if (character == '>') {
-            break;
-        }
-        if (character == ' ' || character == '\t' || character == '\n') {
-            return 0;
-        }
-        index++;
-    }
-    if (index >= length || index == begin) {
-        return 0;
-    }
-    if (!((index - begin >= 7u && memcmp(text + begin, "http://", 7u) == 0) ||
-          (index - begin >= 8u && memcmp(text + begin, "https://", 8u) == 0))) {
-        return 0;
-    }
-    *out_url = begin;
-    *out_end = index + 1;
-    return 1;
-}
-
-static int qw_md_link(const char *text, size_t length, size_t open_bracket,
-                      size_t *out_text, size_t *out_text_length,
-                      size_t *out_url, size_t *out_url_length,
-                      size_t *out_end) {
-    size_t close = 0;
-    size_t index;
-    size_t url_start;
-    size_t url_length;
-    int found = 0;
-
-    if (text[open_bracket] != '[') {
-        return 0;
-    }
-    index = open_bracket + 1;
-    while (index < length) {
-        char character = text[index];
-        if (character == '\\' && index + 1 < length) {
-            index += 2;
-            continue;
-        }
-        if (character == ']') {
-            close = index;
-            found = 1;
-            break;
-        }
-        if (character == '[') {
-            return 0;
-        }
-        index++;
-    }
-    if (!found || close + 1 >= length || text[close + 1] != '(') {
-        return 0;
-    }
-    index = close + 2;
-    while (index < length && qw_md_is_space(text[index])) {
-        index++;
-    }
-    url_start = index;
-    while (index < length && !qw_md_is_space(text[index]) &&
-           text[index] != ')') {
-        if (text[index] == '\\' && index + 1 < length) {
-            index += 2;
-        } else {
-            index++;
-        }
-    }
-    url_length = index - url_start;
-    while (index < length && qw_md_is_space(text[index])) {
-        index++;
-    }
-    if (index < length &&
-        (text[index] == '"' || text[index] == '\'')) {
-        char quote = text[index];
-        index++;
-        while (index < length && text[index] != quote) {
-            if (text[index] == '\\' && index + 1 < length) {
-                index += 2;
-            } else {
-                index++;
-            }
-        }
-        if (index >= length) {
-            return 0;
-        }
-        index++;
-        while (index < length && qw_md_is_space(text[index])) {
-            index++;
-        }
-    }
-    if (index >= length || text[index] != ')') {
-        return 0;
-    }
-    *out_text = open_bracket + 1;
-    *out_text_length = close - (open_bracket + 1);
-    *out_url = url_start;
-    *out_url_length = url_length;
-    *out_end = index + 1;
-    return 1;
-}
-
-static int qw_md_emphasis_opener(const char *text, size_t length, size_t index,
-                                 char character, size_t count) {
-    if (index + count >= length) {
-        return 0;
-    }
-    if (qw_md_is_space(text[index + count]) || text[index + count] == '\n') {
-        return 0;
-    }
-    if (character == '_' && index > 0 && qw_md_is_alnum(text[index - 1])) {
-        return 0;
-    }
-    return 1;
-}
-
-static int qw_md_find_closer(const char *text, size_t length, size_t from,
-                             char character, size_t count,
-                             size_t *out_index) {
-    size_t index = from;
-    while (index + count <= length) {
-        size_t run = 0;
-        if (text[index] == '\\' && index + 1 < length) {
-            index += 2;
-            continue;
-        }
-        if (text[index] != character) {
-            index++;
-            continue;
-        }
-        while (index + run < length && text[index + run] == character) {
-            run++;
-        }
-        if (run == count) {
-            int valid = 1;
-            size_t close_end = index + run;
-            if (index == from) {
-                valid = 0;
-            }
-            if (index > 0 && (qw_md_is_space(text[index - 1]) ||
-                              text[index - 1] == '\n')) {
-                valid = 0;
-            }
-            if (character == '_' && close_end < length &&
-                qw_md_is_alnum(text[close_end])) {
-                valid = 0;
-            }
-            if (valid) {
-                *out_index = index;
-                return 1;
-            }
-            index += run;
-            continue;
-        }
-        index += run;
-    }
-    return 0;
-}
-
-static int qw_md_inline_parse(QwMdInline *inline_text, const char *text,
-                              size_t length, uint32_t flags, const char *href,
-                              size_t href_length, unsigned depth) {
-    size_t index = 0;
-    size_t current = SIZE_MAX;
-    int status;
-
-    while (index < length) {
-        char character = text[index];
-
-        if (character == '\\' && index + 1 < length &&
-            qw_md_is_escapable(text[index + 1])) {
-            status = qw_md_inline_append(inline_text, &current, flags, 0, href,
-                                         href_length, text + index + 1, 1);
-            if (status != QW_STATUS_OK) {
-                return status;
-            }
-            index += 2;
-            continue;
-        }
-        if (character == '`') {
-            size_t content = 0;
-            size_t content_length = 0;
-            size_t end = 0;
-            if (qw_md_code_span(text, length, index, &content, &content_length,
-                                &end)) {
-                current = SIZE_MAX;
-                status = qw_md_inline_add_span(
-                    inline_text, flags | (uint32_t)QW_STYLE_CODE, 0, href,
-                    href_length, text + content, content_length);
-                if (status != QW_STATUS_OK) {
-                    return status;
-                }
-                index = end;
-                continue;
-            }
-        } else if (character == '!' && index + 1 < length &&
-                   text[index + 1] == '[') {
-            size_t alt = 0;
-            size_t alt_length = 0;
-            size_t url = 0;
-            size_t url_length = 0;
-            size_t end = 0;
-            if (qw_md_link(text, length, index + 1, &alt, &alt_length, &url,
-                           &url_length, &end)) {
-                current = SIZE_MAX;
-                status = qw_md_inline_add_span(inline_text, flags, 1,
-                                               text + url, url_length,
-                                               text + alt, alt_length);
-                if (status != QW_STATUS_OK) {
-                    return status;
-                }
-                index = end;
-                continue;
-            }
-        } else if (character == '[' && depth < QW_MD_MAX_INLINE_DEPTH) {
-            size_t inner = 0;
-            size_t inner_length = 0;
-            size_t url = 0;
-            size_t url_length = 0;
-            size_t end = 0;
-            if (qw_md_link(text, length, index, &inner, &inner_length, &url,
-                           &url_length, &end)) {
-                current = SIZE_MAX;
-                status = qw_md_inline_parse(inline_text, text + inner,
-                                            inner_length, flags, text + url,
-                                            url_length, depth + 1u);
-                if (status != QW_STATUS_OK) {
-                    return status;
-                }
-                index = end;
-                continue;
-            }
-        } else if (character == '<') {
-            size_t url = 0;
-            size_t end = 0;
-            if (qw_md_autolink(text, length, index, &url, &end)) {
-                size_t url_length = end - 1u - url;
-                current = SIZE_MAX;
-                status = qw_md_inline_add_span(
-                    inline_text, flags, 0, text + url, url_length, text + url,
-                    url_length);
-                if (status != QW_STATUS_OK) {
-                    return status;
-                }
-                index = end;
-                continue;
-            }
-        } else if ((character == '*' || character == '_' ||
-                    character == '~') &&
-                   depth < QW_MD_MAX_INLINE_DEPTH) {
-            size_t marker_count = 1;
-            uint32_t style = (uint32_t)QW_STYLE_ITALIC;
-            size_t close = 0;
-            int recognised = 1;
-            if (character == '~') {
-                if (index + 1 >= length || text[index + 1] != '~') {
-                    recognised = 0;
-                } else {
-                    marker_count = 2;
-                    style = (uint32_t)QW_STYLE_STRIKETHROUGH;
-                }
-            } else if (index + 1 < length && text[index + 1] == character) {
-                marker_count = 2;
-                style = (uint32_t)QW_STYLE_BOLD;
-            }
-            if (recognised &&
-                qw_md_emphasis_opener(text, length, index, character,
-                                      marker_count) &&
-                qw_md_find_closer(text, length, index + marker_count,
-                                  character, marker_count, &close)) {
-                current = SIZE_MAX;
-                status = qw_md_inline_parse(
-                    inline_text, text + index + marker_count,
-                    close - index - marker_count, flags | style, href,
-                    href_length, depth + 1u);
-                if (status != QW_STATUS_OK) {
-                    return status;
-                }
-                index = close + marker_count;
-                continue;
-            }
-        }
-        status = qw_md_inline_append(inline_text, &current, flags, 0, href,
-                                     href_length, text + index, 1);
-        if (status != QW_STATUS_OK) {
-            return status;
-        }
-        index++;
-    }
-    return QW_STATUS_OK;
-}
-
-/* ---------------------------------------------------------- run output --- */
 
 static int qw_md_emit_runs(QwMdCtx *ctx, QwBlock *block,
                            const QwMdInline *inline_text) {
@@ -926,7 +463,7 @@ static int qw_md_emit_runs(QwMdCtx *ctx, QwBlock *block,
     return QW_STATUS_OK;
 }
 
-static int qw_md_block_inline(QwMdCtx *ctx, QwBlock *block, const char *text,
+QW_TXT_LOCAL int qw_md_block_inline(QwMdCtx *ctx, QwBlock *block, const char *text,
                               size_t length) {
     QwMdInline inline_text;
     int status;
@@ -1068,106 +605,6 @@ done:
     return status;
 }
 
-/* ------------------------------------------------------------- headings --- */
-
-static int qw_md_atx(const char *text, size_t length, int *out_level,
-                     size_t *out_text_start, size_t *out_text_length) {
-    size_t bytes = 0;
-    size_t indent = qw_md_indent(text, length, &bytes);
-    size_t index = bytes;
-    size_t hashes = 0;
-    size_t start;
-    size_t end;
-    size_t hash_end;
-
-    if (indent > 3) {
-        return 0;
-    }
-    while (index < length && text[index] == '#') {
-        hashes++;
-        index++;
-    }
-    if (hashes == 0 || hashes > 6) {
-        return 0;
-    }
-    if (index < length && !qw_md_is_space(text[index])) {
-        return 0;
-    }
-    while (index < length && qw_md_is_space(text[index])) {
-        index++;
-    }
-    start = index;
-    end = length;
-    while (end > start && qw_md_is_space(text[end - 1])) {
-        end--;
-    }
-    hash_end = end;
-    while (hash_end > start && text[hash_end - 1] == '#') {
-        hash_end--;
-    }
-    if (hash_end < end &&
-        (hash_end == start || qw_md_is_space(text[hash_end - 1]))) {
-        end = hash_end;
-        while (end > start && qw_md_is_space(text[end - 1])) {
-            end--;
-        }
-    }
-    *out_level = (int)hashes;
-    *out_text_start = start;
-    *out_text_length = end - start;
-    return 1;
-}
-
-static int qw_md_setext(const char *text, size_t length, int *out_level) {
-    size_t offset = 0;
-    size_t trimmed = 0;
-    char marker;
-    size_t index;
-    qw_md_trim(text, length, &offset, &trimmed);
-    if (trimmed == 0) {
-        return 0;
-    }
-    marker = text[offset];
-    if (marker != '=' && marker != '-') {
-        return 0;
-    }
-    for (index = 1; index < trimmed; index++) {
-        if (text[offset + index] != marker) {
-            return 0;
-        }
-    }
-    *out_level = marker == '=' ? 1 : 2;
-    return 1;
-}
-
-static int qw_md_thematic_break(const char *text, size_t length) {
-    size_t bytes = 0;
-    size_t indent = qw_md_indent(text, length, &bytes);
-    size_t index;
-    char marker = 0;
-    size_t count = 0;
-    if (indent > 3) {
-        return 0;
-    }
-    for (index = bytes; index < length; index++) {
-        char character = text[index];
-        if (character == ' ' || character == '\t') {
-            continue;
-        }
-        if (marker == 0) {
-            if (character != '-' && character != '*' && character != '_') {
-                return 0;
-            }
-            marker = character;
-        }
-        if (character != marker) {
-            return 0;
-        }
-        count++;
-    }
-    return count >= 3;
-}
-
 /* ---------------------------------------------------------------- fence --- */
 
 static int qw_md_fence_open(const char *text, size_t length, char *out_char,
@@ -1215,7 +652,7 @@ static int qw_md_fence_open(const char *text, size_t length, char *out_char,
     return 1;
 }
 
-static int qw_md_fence_close(const char *text, size_t length, char marker,
+QW_TXT_LOCAL int qw_md_fence_close(const char *text, size_t length, char marker,
                              size_t opening_count) {
     size_t bytes = 0;
     size_t indent = qw_md_indent(text, length, &bytes);
@@ -1296,7 +733,7 @@ static int qw_md_list_marker(const char *text, size_t length,
     return 1;
 }
 
-static int qw_md_quote_start(const char *text, size_t length,
+QW_TXT_LOCAL int qw_md_quote_start(const char *text, size_t length,
                              size_t *out_content_start) {
     size_t bytes = 0;
     size_t indent = qw_md_indent(text, length, &bytes);
@@ -1558,343 +995,6 @@ static int qw_md_paragraph_lines(QwMdCtx *ctx) {
     return status;
 }
 
-/* ------------------------------------------------------------ html block --- */
-
-static int qw_md_html_line(const char *text, size_t length) {
-    size_t bytes = 0;
-    size_t indent = qw_md_indent(text, length, &bytes);
-    size_t index;
-    char character;
-    if (indent > 3 || bytes >= length || text[bytes] != '<') {
-        return 0;
-    }
-    index = bytes + 1;
-    if (index < length && text[index] == '/') {
-        index++;
-    }
-    if (index >= length) {
-        return 0;
-    }
-    character = text[index];
-    if (!((character >= 'A' && character <= 'Z') ||
-          (character >= 'a' && character <= 'z'))) {
-        return 0;
-    }
-    while (index < length) {
-        character = text[index];
-        if ((character >= 'A' && character <= 'Z') ||
-            (character >= 'a' && character <= 'z') ||
-            (character >= '0' && character <= '9') || character == '-') {
-            index++;
-            continue;
-        }
-        return character == '>' || character == '/' || character == ' ' ||
-               character == '\t';
-    }
-    return 0;
-}
-
-static int qw_md_parse_html_block(QwMdCtx *ctx) {
-    QwBuffer raw;
-    QwBlock *block = NULL;
-    size_t scan = ctx->line_index;
-    int status;
-
-    qw_md_reset_list(ctx);
-    qw_buffer_init(&raw);
-    status = QW_STATUS_OK;
-    while (scan < ctx->line_count) {
-        const QwMdLine *line = &ctx->lines[scan];
-        if (qw_md_is_blank(line->text, line->length)) {
-            break;
-        }
-        if (raw.size > 0 && qw_buffer_append(&raw, "\n", 1) != QW_STATUS_OK) {
-            status = QW_STATUS_ERR_OUT_OF_MEMORY;
-            break;
-        }
-        if (qw_buffer_append(&raw, line->text, line->length) != QW_STATUS_OK) {
-            status = QW_STATUS_ERR_OUT_OF_MEMORY;
-            break;
-        }
-        scan++;
-        status = qw_md_tick(ctx);
-        if (status != QW_STATUS_OK) {
-            break;
-        }
-    }
-    ctx->line_index = scan;
-    if (status == QW_STATUS_OK) {
-        status = qw_md_new_block(ctx, QW_BLOCK_PARAGRAPH, &block);
-    }
-    if (status == QW_STATUS_OK) {
-        QwRun *run = qw_block_add_run(block);
-        if (run == NULL) {
-            status = qw_md_out_of_memory(ctx);
-        } else {
-            run->text = qw_md_slice(qw_md_arena(ctx), &raw, 0, raw.size);
-            if (run->text == NULL) {
-                status = qw_md_out_of_memory(ctx);
-            }
-        }
-    }
-    if (status == QW_STATUS_ERR_OUT_OF_MEMORY) {
-        status = qw_md_out_of_memory(ctx);
-    }
-    qw_buffer_free(&raw);
-    return status;
-}
-
-/* ----------------------------------------------------------- code blocks --- */
-
-static int qw_md_parse_fence(QwMdCtx *ctx, char marker, size_t opening_count,
-                             size_t info_start, size_t info_length) {
-    const QwMdLine *line = NULL;
-    QwBuffer content;
-    QwBlock *block = NULL;
-    char *language = NULL;
-    size_t opening_line = ctx->line_index;
-    size_t language_end = info_start;
-    int closed = 0;
-    int status;
-
-    qw_md_reset_list(ctx);
-    qw_buffer_init(&content);
-    if (info_length > 0) {
-        const char *info = ctx->lines[opening_line].text;
-        while (language_end < info_start + info_length &&
-               !qw_md_is_space(info[language_end])) {
-            language_end++;
-        }
-        if (language_end > info_start) {
-            language = qw_arena_strndup(qw_md_arena(ctx), info + info_start,
-                                        language_end - info_start);
-            if (language == NULL) {
-                qw_buffer_free(&content);
-                return qw_md_out_of_memory(ctx);
-            }
-        }
-    }
-    ctx->line_index = opening_line + 1;
-    status = qw_md_tick(ctx);
-    while (status == QW_STATUS_OK && ctx->line_index < ctx->line_count) {
-        line = &ctx->lines[ctx->line_index];
-        if (qw_md_fence_close(line->text, line->length, marker,
-                              opening_count)) {
-            closed = 1;
-            ctx->line_index++;
-            status = qw_md_tick(ctx);
-            break;
-        }
-        if (qw_buffer_append(&content, line->text, line->length) !=
-            QW_STATUS_OK) {
-            status = QW_STATUS_ERR_OUT_OF_MEMORY;
-            break;
-        }
-        if (qw_buffer_append(&content, "\n", 1) != QW_STATUS_OK) {
-            status = QW_STATUS_ERR_OUT_OF_MEMORY;
-            break;
-        }
-        ctx->line_index++;
-        status = qw_md_tick(ctx);
-    }
-    if (status == QW_STATUS_OK) {
-        status = qw_md_new_block(ctx, QW_BLOCK_CODE, &block);
-    }
-    if (status == QW_STATUS_OK) {
-        block->language = language;
-        if (content.size > 0) {
-            QwRun *run = qw_block_add_run(block);
-            if (run == NULL) {
-                status = qw_md_out_of_memory(ctx);
-            } else {
-                run->text =
-                    qw_md_slice(qw_md_arena(ctx), &content, 0, content.size);
-                if (run->text == NULL) {
-                    status = qw_md_out_of_memory(ctx);
-                }
-            }
-        }
-    }
-    if (!closed && status == QW_STATUS_OK) {
-        qw_md_warn(ctx, "md/unclosed_fence",
-                   "fenced code block is not terminated", opening_line + 1);
-        qw_md_repair(ctx, QW_REPAIR_R1, QW_DAMAGE_TRUNCATED, "md/close_fence",
-                     "fenced code block runs to the end of the file");
-    }
-    if (status == QW_STATUS_ERR_OUT_OF_MEMORY) {
-        status = qw_md_out_of_memory(ctx);
-    }
-    qw_buffer_free(&content);
-    return status;
-}
-
-static int qw_md_parse_indented_code(QwMdCtx *ctx) {
-    QwBuffer content;
-    QwBlock *block = NULL;
-    int status;
-
-    qw_md_reset_list(ctx);
-    qw_buffer_init(&content);
-    status = QW_STATUS_OK;
-    while (ctx->line_index < ctx->line_count) {
-        const QwMdLine *line = &ctx->lines[ctx->line_index];
-        size_t bytes = 0;
-        size_t indent;
-        size_t start;
-        if (qw_md_is_blank(line->text, line->length)) {
-            break;
-        }
-        indent = qw_md_indent(line->text, line->length, &bytes);
-        if (indent < 4) {
-            break;
-        }
-        start = qw_md_strip_indent(line->text + bytes, line->length - bytes, 4u);
-        if (qw_buffer_append(&content, line->text + bytes + start,
-                             line->length - bytes - start) != QW_STATUS_OK ||
-            qw_buffer_append(&content, "\n", 1) != QW_STATUS_OK) {
-            status = QW_STATUS_ERR_OUT_OF_MEMORY;
-            break;
-        }
-        ctx->line_index++;
-        status = qw_md_tick(ctx);
-        if (status != QW_STATUS_OK) {
-            break;
-        }
-    }
-    if (status == QW_STATUS_OK) {
-        status = qw_md_new_block(ctx, QW_BLOCK_CODE, &block);
-    }
-    if (status == QW_STATUS_OK) {
-        QwRun *run = qw_block_add_run(block);
-        if (run == NULL) {
-            status = qw_md_out_of_memory(ctx);
-        } else {
-            run->text = qw_md_slice(qw_md_arena(ctx), &content, 0, content.size);
-            if (run->text == NULL) {
-                status = qw_md_out_of_memory(ctx);
-            }
-        }
-    }
-    if (status == QW_STATUS_ERR_OUT_OF_MEMORY) {
-        status = qw_md_out_of_memory(ctx);
-    }
-    qw_buffer_free(&content);
-    return status;
-}
-
-/* -------------------------------------------------------------- quotes --- */
-
-static int qw_md_flush_quote(QwMdCtx *ctx, QwBuffer *paragraph) {
-    QwBlock *block = NULL;
-    int status;
-    if (paragraph->size == 0) {
-        return QW_STATUS_OK;
-    }
-    status = qw_md_new_block(ctx, QW_BLOCK_QUOTE, &block);
-    if (status == QW_STATUS_OK) {
-        status = qw_md_block_inline(ctx, block, (const char *)paragraph->data,
-                                    paragraph->size);
-    }
-    paragraph->size = 0;
-    return status;
-}
-
-static int qw_md_parse_quote(QwMdCtx *ctx) {
-    QwBuffer paragraph;
-    int status;
-
-    qw_md_reset_list(ctx);
-    qw_buffer_init(&paragraph);
-    status = QW_STATUS_OK;
-    while (ctx->line_index < ctx->line_count) {
-        const QwMdLine *line = &ctx->lines[ctx->line_index];
-        size_t content_start = 0;
-        size_t content_end;
-        size_t nested = 0;
-        size_t position;
-
-        if (!qw_md_quote_start(line->text, line->length, &content_start)) {
-            break;
-        }
-        content_end = line->length;
-        while (content_end > content_start &&
-               qw_md_is_space(line->text[content_end - 1])) {
-            content_end--;
-        }
-        if (content_start >= content_end) {
-            status = qw_md_flush_quote(ctx, &paragraph);
-            if (status != QW_STATUS_OK) {
-                break;
-            }
-        } else {
-            position = content_start;
-            while (position < content_end) {
-                size_t next = 0;
-                if (!qw_md_quote_start(line->text + position,
-                                       content_end - position, &next)) {
-                    break;
-                }
-                nested++;
-                position += next;
-            }
-            if (nested > 0) {
-                size_t offset = 0;
-                size_t trimmed = 0;
-                if (1u + nested > ctx->limits.max_depth) {
-                    status = qw_md_depth_fail(ctx);
-                    break;
-                }
-                qw_md_trim(line->text + position, content_end - position,
-                           &offset, &trimmed);
-                if (trimmed > 0) {
-                    if (paragraph.size > 0 &&
-                        qw_buffer_append(&paragraph, "\n", 1) != QW_STATUS_OK) {
-                        status = QW_STATUS_ERR_OUT_OF_MEMORY;
-                        break;
-                    }
-                    if (qw_buffer_append(&paragraph,
-                                         line->text + position + offset,
-                                         trimmed) != QW_STATUS_OK) {
-                        status = QW_STATUS_ERR_OUT_OF_MEMORY;
-                        break;
-                    }
-                }
-            } else {
-                size_t offset = 0;
-                size_t trimmed = 0;
-                qw_md_trim(line->text + content_start,
-                           content_end - content_start, &offset, &trimmed);
-                if (trimmed > 0) {
-                    if (paragraph.size > 0 &&
-                        qw_buffer_append(&paragraph, " ", 1) != QW_STATUS_OK) {
-                        status = QW_STATUS_ERR_OUT_OF_MEMORY;
-                        break;
-                    }
-                    if (qw_buffer_append(&paragraph,
-                                         line->text + content_start + offset,
-                                         trimmed) != QW_STATUS_OK) {
-                        status = QW_STATUS_ERR_OUT_OF_MEMORY;
-                        break;
-                    }
-                }
-            }
-        }
-        ctx->line_index++;
-        status = qw_md_tick(ctx);
-        if (status != QW_STATUS_OK) {
-            break;
-        }
-    }
-    if (status == QW_STATUS_OK) {
-        status = qw_md_flush_quote(ctx, &paragraph);
-    }
-    if (status == QW_STATUS_ERR_OUT_OF_MEMORY) {
-        status = qw_md_out_of_memory(ctx);
-    }
-    qw_buffer_free(&paragraph);
-    return status;
-}
-
 /* --------------------------------------------------------------- tables --- */
 
 static int qw_md_table_delimiter(const char *text, size_t length,
@@ -2097,129 +1197,6 @@ static int qw_md_parse_table(QwMdCtx *ctx, size_t columns) {
     return status;
 }
 
-/* ------------------------------------------------------- thematic break --- */
-
-static int qw_md_parse_hr(QwMdCtx *ctx) {
-    QwBlock *block = NULL;
-    int status;
-    qw_md_reset_list(ctx);
-    ctx->line_index++;
-    status = qw_md_new_block(ctx, QW_BLOCK_HR, &block);
-    if (status == QW_STATUS_OK) {
-        status = qw_md_tick(ctx);
-    }
-    (void)block;
-    return status;
-}
-
-/* ---------------------------------------------------------- front matter --- */
-
-static int qw_md_front_matter(QwMdCtx *ctx, size_t *out_start) {
-    size_t close = 0;
-    size_t index;
-    QwMetadata *metadata;
-    QwArena *arena = qw_md_arena(ctx);
-    int status;
-
-    *out_start = 0;
-    if (ctx->line_count == 0) {
-        return QW_STATUS_OK;
-    }
-    {
-        const QwMdLine *first = &ctx->lines[0];
-        size_t offset = 0;
-        size_t trimmed = 0;
-        qw_md_trim(first->text, first->length, &offset, &trimmed);
-        if (!qw_md_equals(first->text + offset, trimmed, "---")) {
-            return QW_STATUS_OK;
-        }
-    }
-    for (index = 1; index < ctx->line_count; index++) {
-        const QwMdLine *line = &ctx->lines[index];
-        size_t offset = 0;
-        size_t trimmed = 0;
-        qw_md_trim(line->text, line->length, &offset, &trimmed);
-        if (qw_md_equals(line->text + offset, trimmed, "---")) {
-            close = index;
-            break;
-        }
-    }
-    if (close == 0) {
-        qw_md_warn(ctx, "md/unclosed_front_matter",
-                   "YAML front matter is not terminated", 1);
-        return QW_STATUS_OK;
-    }
-    metadata = qw_document_builder_metadata(ctx->builder);
-    for (index = 1; index < close; index++) {
-        const QwMdLine *line = &ctx->lines[index];
-        size_t line_offset = 0;
-        size_t line_length = 0;
-        size_t key_end;
-        size_t key_offset = 0;
-        size_t key_length = 0;
-        size_t value_offset = 0;
-        size_t value_length = 0;
-
-        qw_md_trim(line->text, line->length, &line_offset, &line_length);
-        if (line_length == 0) {
-            continue;
-        }
-        for (key_end = 0; key_end < line_length; key_end++) {
-            if (line->text[line_offset + key_end] == ':') {
-                break;
-            }
-        }
-        if (key_end >= line_length) {
-            continue;
-        }
-        qw_md_trim(line->text + line_offset, key_end, &key_offset, &key_length);
-        qw_md_trim(line->text + line_offset + key_end + 1u,
-                   line_length - key_end - 1u, &value_offset, &value_length);
-        if (value_length >= 2 &&
-            ((line->text[line_offset + key_end + 1u + value_offset] == '"' &&
-              line->text[line_offset + key_end + 1u + value_offset +
-                         value_length - 1u] == '"') ||
-             (line->text[line_offset + key_end + 1u + value_offset] == '\'' &&
-              line->text[line_offset + key_end + 1u + value_offset +
-                         value_length - 1u] == '\''))) {
-            value_offset++;
-            value_length -= 2u;
-        }
-        if (value_length == 0) {
-            continue;
-        }
-        {
-            const char *key = line->text + line_offset + key_offset;
-            const char *value = line->text + line_offset + key_end + 1u +
-                                value_offset;
-            if (metadata->title == NULL &&
-                qw_md_key_equals(key, key_length, "title")) {
-                metadata->title = qw_arena_strndup(arena, value, value_length);
-            } else if (metadata->author == NULL &&
-                       qw_md_key_equals(key, key_length, "author")) {
-                metadata->author = qw_arena_strndup(arena, value, value_length);
-            } else if (metadata->language == NULL &&
-                       (qw_md_key_equals(key, key_length, "lang") ||
-                        qw_md_key_equals(key, key_length, "language"))) {
-                metadata->language =
-                    qw_arena_strndup(arena, value, value_length);
-            } else if (metadata->subject == NULL &&
-                       qw_md_key_equals(key, key_length, "description")) {
-                metadata->subject =
-                    qw_arena_strndup(arena, value, value_length);
-            }
-        }
-    }
-    *out_start = close + 1u;
-    for (index = 0; index <= close; index++) {
-        status = qw_md_tick(ctx);
-        if (status != QW_STATUS_OK) {
-            return status;
-        }
-    }
-    return QW_STATUS_OK;
-}
-
 /* --------------------------------------------------------------- parse --- */
 
 static int qw_md_parse_next(QwMdCtx *ctx) {
@@ -2397,7 +1374,7 @@ static const QwProvider qw_markdown_provider_descriptor = {
          QW_FEATURE_LINK | QW_FEATURE_METADATA,
      QW_TIER_T1, QW_QUALITY_A, qw_markdown_write},
     {0, 0, 0, 0, 0, 0, 0},
-    {"conformance/md", qw_markdown_oracles, 2, "reports/md.json"},
+    {"corpus/quirewise-txt/md@1.0", qw_markdown_oracles, 2, "reports/quirewise-txt/md.json"},
     NULL,
     0};
 

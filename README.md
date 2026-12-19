@@ -7,6 +7,9 @@ Markdown (read/write).
 `Quirewise::Txt` is an independent, MIT-licensed C11 library. It depends only on
 `Quirewise::Core`.
 
+Public headers: `quirewise/txt/txt.h` (providers) and
+`quirewise/txt/plain_text.h` (plain-text parser).
+
 ## What it does
 
 | Provider | Formats | Read | Write | Tier / quality |

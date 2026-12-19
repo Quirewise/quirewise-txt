@@ -1,4 +1,4 @@
-#include "quirewise/txt/internal/plain_text.h"
+#include "quirewise/txt/plain_text.h"
 
 #include "txt_format.h"
 #include "quirewise/types/status.h"
