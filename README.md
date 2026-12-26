@@ -123,6 +123,15 @@ ISO-8859-1 decoding to UTF-8 with diagnostics and budgets. It is separate
 from and does not alter the default TXT/Markdown providers. See
 [docs/M5-ENCODING.md](docs/M5-ENCODING.md).
 
+`-DQUIREWISE_TXT_BUILD_M5_TEXT_IR=ON` separately builds
+`Quirewise::TxtM5Ir` (`quirewise/txt/m5_text_ir.h`): it reads decoded UTF-8
+through the existing TXT/Markdown readers and stores Document/Block/Run
+structure in an opt-in `org.quirewise.txt` QWIR dialect. Nested lists,
+ordered markers, inline style bits, links and source encoding metadata
+survive QWB save/reopen and single-run transactional edits. It does not
+replace the Txt provider, perform layout/pagination or implement lossy
+plain-text conversion reports yet.
+
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the
 future `quirewise-text` family package, which will also own RTF (see

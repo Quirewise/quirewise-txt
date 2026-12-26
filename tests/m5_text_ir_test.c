@@ -1,0 +1,209 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "quirewise/core/core.h"
+#include "quirewise/ir/binary.h"
+#include "quirewise/txt/m5_text_ir.h"
+#include "quirewise/txt/m5_encoding.h"
+
+#ifndef QWTXT_FIXTURE_DIR
+#define QWTXT_FIXTURE_DIR "tests/fixtures"
+#endif
+static int checks, failures;
+#define CHECK(c, msg) do { ++checks; if (!(c)) { ++failures; fprintf(stderr, "m5_text_ir_test: %s\n", msg); } } while (0)
+
+static uint8_t *load(const char *name, size_t *size) {
+    char path[1024];
+    FILE *f;
+    long n;
+    uint8_t *data;
+    snprintf(path, sizeof(path), "%s/%s", QWTXT_FIXTURE_DIR, name);
+    f = fopen(path, "rb");
+    if (f == NULL || fseek(f, 0L, SEEK_END) != 0) return NULL;
+    n = ftell(f);
+    if (n < 0 || fseek(f, 0L, SEEK_SET) != 0) { fclose(f); return NULL; }
+    data = (uint8_t *)malloc((size_t)n + 1u);
+    if (data == NULL || fread(data, 1u, (size_t)n, f) != (size_t)n) {
+        free(data); fclose(f); return NULL;
+    }
+    fclose(f); *size = (size_t)n; return data;
+}
+
+static uint32_t count_type(const QwirSnapshot *s, QwirTypeId t) {
+    uint32_t i, n = qwir_snapshot_object_count(s), c = 0u;
+    for (i = 0u; i < n; ++i) {
+        QwirObjectInfo info;
+        if (qwir_snapshot_object_at(s, i, &info) == QWIR_OK && info.type == t) ++c;
+    }
+    return c;
+}
+
+static QwirObjectId find_string(const QwirSnapshot *s, QwirTypeId type,
+                                const char *key, const char *expected) {
+    uint32_t i, n = qwir_snapshot_object_count(s);
+    size_t len = strlen(expected);
+    for (i = 0u; i < n; ++i) {
+        QwirObjectInfo info;
+        QwirValue v;
+        if (qwir_snapshot_object_at(s, i, &info) == QWIR_OK && info.type == type &&
+            qwir_snapshot_get_property(s, info.id, key, &v) == QWIR_OK &&
+            v.kind == QWIR_VALUE_STRING && v.as.string.size == len &&
+            memcmp(v.as.string.data, expected, len) == 0) return info.id;
+    }
+    return QWIR_OBJECT_ID_NONE;
+}
+
+static int has_style(const QwirSnapshot *s, QwirTypeId run_type, uint32_t flag) {
+    uint32_t i, n = qwir_snapshot_object_count(s);
+    for (i = 0u; i < n; ++i) {
+        QwirObjectInfo info;
+        QwirValue v;
+        if (qwir_snapshot_object_at(s, i, &info) == QWIR_OK && info.type == run_type &&
+            qwir_snapshot_get_property(s, info.id, "flags", &v) == QWIR_OK &&
+            (v.as.integer & flag) != 0) return 1;
+    }
+    return 0;
+}
+
+static int has_list(const QwirSnapshot *s, QwirTypeId block_type, int ordered,
+                    int level, int64_t ordinal, const char *marker) {
+    uint32_t i, n = qwir_snapshot_object_count(s);
+    for (i = 0u; i < n; ++i) {
+        QwirObjectInfo info;
+        QwirValue k, o, l, ord, m;
+        if (qwir_snapshot_object_at(s, i, &info) != QWIR_OK || info.type != block_type ||
+            qwir_snapshot_get_property(s, info.id, "kind", &k) != QWIR_OK ||
+            k.as.string.size != 4u || memcmp(k.as.string.data, "list", 4u) != 0) continue;
+        if (qwir_snapshot_get_property(s, info.id, "ordered", &o) != QWIR_OK ||
+            qwir_snapshot_get_property(s, info.id, "level", &l) != QWIR_OK ||
+            qwir_snapshot_get_property(s, info.id, "ordinal", &ord) != QWIR_OK ||
+            qwir_snapshot_get_property(s, info.id, "marker", &m) != QWIR_OK) continue;
+        if ((int)o.as.boolean == ordered && l.as.integer == level &&
+            ord.as.integer == ordinal && m.as.string.size == strlen(marker) &&
+            memcmp(m.as.string.data, marker, m.as.string.size) == 0) return 1;
+    }
+    return 0;
+}
+
+int main(void) {
+    QwirContext *ctx = NULL, *decoder = NULL;
+    QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
+    QwirSnapshot *snap = NULL, *empty = NULL, *roundtrip = NULL, *edited = NULL;
+    uint8_t *plain, *markdown, *bytes = NULL;
+    size_t plain_size = 0u, markdown_size = 0u, bytes_size = 0u;
+    QwirObjectId bold;
+    QwirTransaction *txn = NULL;
+    QwirValue v;
+    QwirStatus t_begin = QWIR_E_CORRUPT, t_set = QWIR_E_CORRUPT, t_commit = QWIR_E_CORRUPT;
+    CHECK(qwir_context_create(NULL, &ctx) == QWIR_OK && ctx != NULL, "QWIR context create");
+    CHECK(qwtxt_m5_ir_register_dialect(ctx, &ids) == QWIR_OK &&
+              ids.document != QWIR_TYPE_ID_NONE && ids.block != QWIR_TYPE_ID_NONE &&
+              ids.run != QWIR_TYPE_ID_NONE && ids.document != ids.block && ids.block != ids.run,
+          "optional TXT QWIR dialect registers three object types");
+    CHECK(qwtxt_m5_ir_register_dialect(ctx, &dids) == QWIR_E_DUPLICATE, "registration is not idempotent");
+    plain = load("m5_plain.txt", &plain_size);
+    markdown = load("m5_markdown.md", &markdown_size);
+    CHECK(plain != NULL && markdown != NULL && plain_size > 3u, "frozen fixtures load");
+    if (plain != NULL) {
+        QwTxtM5DecodeResult decoded;
+        CHECK(qwtxt_m5_decode(plain, plain_size, NULL, &decoded) == QWTXT_M5_OK,
+              "encoding preprocess handles UTF-8 BOM fixture");
+        CHECK(qwtxt_m5_ir_import(ctx, &ids, decoded.utf8, decoded.size,
+                  QWTXT_M5_FLAVOR_PLAIN, qwtxt_m5_encoding_name(decoded.encoding),
+                  decoded.replacement_count, decoded.source_bytes, NULL, &snap) == QWIR_OK &&
+                  snap != NULL && qwir_snapshot_revision(snap) == 2u,
+              "decoded UTF-8 plain text imports as revision-2 QWIR");
+        CHECK(snap != NULL && count_type(snap, ids.document) == 1u &&
+                  count_type(snap, ids.block) == 6u && count_type(snap, ids.run) == 5u,
+              "plain paragraphs, page break and Unicode run counts survive");
+        CHECK(snap != NULL && find_string(snap, ids.run, "text", "Epsilon \xe4\xb8\xad\xf0\x9f\x98\x80") !=
+                  QWIR_OBJECT_ID_NONE, "non-BMP and CJK run text stored losslessly");
+        if (snap != NULL) {
+            QwirObjectId doc = find_string(snap, ids.run, "text", "Alpha");
+            CHECK(doc != QWIR_OBJECT_ID_NONE &&
+                      qwir_snapshot_get_property(snap, doc, "flags", &v) == QWIR_OK &&
+                      v.as.integer == 0, "plain runs carry explicit zero style flags");
+            CHECK(qwir_binary_encode(ctx, snap, &bytes, &bytes_size) == QWIR_OK && bytes != NULL &&
+                      qwir_context_create(NULL, &decoder) == QWIR_OK &&
+                      qwtxt_m5_ir_register_dialect(decoder, &dids) == QWIR_OK &&
+                      qwir_binary_decode(decoder, bytes, bytes_size, &roundtrip) == QWIR_OK,
+                  "TXT QWIR encodes QWB and decodes with dialect on new context");
+            CHECK(roundtrip != NULL && qwir_snapshot_object_count(roundtrip) ==
+                      qwir_snapshot_object_count(snap) &&
+                      find_string(roundtrip, ids.run, "text", "Epsilon \xe4\xb8\xad\xf0\x9f\x98\x80") !=
+                      QWIR_OBJECT_ID_NONE, "QWB round-trip preserves block/run identities and payload");
+            qwir_snapshot_release(roundtrip); roundtrip = NULL;
+            qwir_binary_free(ctx, bytes); bytes = NULL;
+        }
+        qwir_snapshot_release(snap); snap = NULL;
+        qwtxt_m5_decode_result_clear(&decoded);
+        free(plain);
+    }
+    if (markdown != NULL) {
+        CHECK(qwtxt_m5_ir_import(ctx, &ids, markdown, markdown_size,
+                  QWTXT_M5_FLAVOR_MARKDOWN, "UTF-8", 0u, markdown_size, NULL, &snap) == QWIR_OK &&
+                  snap != NULL, "Markdown imports into structured QWIR");
+        CHECK(snap != NULL && count_type(snap, ids.document) == 1u &&
+                  count_type(snap, ids.block) == 11u && count_type(snap, ids.run) == 22u,
+              "Markdown headings, paragraphs, nested lists, quote and inline runs all present");
+        CHECK(snap != NULL && has_style(snap, ids.run, QW_STYLE_BOLD) &&
+                  has_style(snap, ids.run, QW_STYLE_ITALIC) &&
+                  has_style(snap, ids.run, QW_STYLE_STRIKETHROUGH) &&
+                  has_style(snap, ids.run, QW_STYLE_CODE),
+              "bold, italic, strike and inline code style bits survive");
+        CHECK(snap != NULL && find_string(snap, ids.run, "text", "link") != QWIR_OBJECT_ID_NONE &&
+                  find_string(snap, ids.run, "href", "https://example.test/a") != QWIR_OBJECT_ID_NONE,
+              "inline link text and href separate fields survive");
+        CHECK(snap != NULL && has_list(snap, ids.block, 0, 1, 1, "-") &&
+                  has_list(snap, ids.block, 0, 2, 1, "-") &&
+                  has_list(snap, ids.block, 0, 3, 1, "-") &&
+                  has_list(snap, ids.block, 1, 2, 1, "1.") &&
+                  has_list(snap, ids.block, 1, 1, 2, "2."),
+              "nested unordered and ordered list levels, ordinals and markers preserved");
+        bold = snap == NULL ? QWIR_OBJECT_ID_NONE : find_string(snap, ids.run, "text", "bold");
+        if (bold != QWIR_OBJECT_ID_NONE) t_begin = qwir_txn_begin(ctx, snap, &txn);
+        if (t_begin == QWIR_OK) {
+            QwirValue edited_text = qwir_value_string("strong", 6u);
+            t_set = qwir_txn_set_property(txn, bold, "text", &edited_text);
+        }
+        if (t_set == QWIR_OK) t_commit = qwir_txn_commit(txn, &edited);
+        CHECK(bold != QWIR_OBJECT_ID_NONE && t_begin == QWIR_OK && t_set == QWIR_OK && t_commit == QWIR_OK,
+              "transaction edits one inline run without rebuilding snapshot");
+        txn = NULL;
+        CHECK(edited != NULL && qwir_snapshot_revision(edited) == 3u &&
+                  find_string(edited, ids.run, "text", "strong") != QWIR_OBJECT_ID_NONE &&
+                  find_string(edited, ids.run, "text", "italic") != QWIR_OBJECT_ID_NONE &&
+                  count_type(edited, ids.run) == 22u,
+              "edited revision preserves neighboring styles, blocks and counts");
+        CHECK(edited != NULL && qwir_binary_encode(ctx, edited, &bytes, &bytes_size) == QWIR_OK &&
+                  qwir_binary_decode(decoder, bytes, bytes_size, &roundtrip) == QWIR_OK &&
+                  qwir_snapshot_revision(roundtrip) == 3u &&
+                  find_string(roundtrip, ids.run, "text", "strong") != QWIR_OBJECT_ID_NONE &&
+                  has_style(roundtrip, ids.run, QW_STYLE_ITALIC),
+              "edited structured QWIR round-trips QWB with new revision");
+        qwir_binary_free(ctx, bytes); bytes = NULL;
+        qwir_snapshot_release(roundtrip); roundtrip = NULL;
+        qwir_snapshot_release(edited); edited = NULL;
+        qwir_snapshot_release(snap); snap = NULL;
+        free(markdown);
+    }
+    {
+        static const uint8_t bad[] = {0x41, 0xC3, 0x28};
+        CHECK(qwtxt_m5_ir_import(ctx, &ids, bad, sizeof(bad), QWTXT_M5_FLAVOR_PLAIN,
+                  "UTF-8", 0u, sizeof(bad), NULL, &snap) != QWIR_OK && snap == NULL,
+              "malformed UTF-8 is rejected without a snapshot");
+        CHECK(qwtxt_m5_ir_import(ctx, &ids, (const uint8_t *)"", 0u, QWTXT_M5_FLAVOR_PLAIN,
+                  "UTF-8", 0u, 0u, NULL, &empty) == QWIR_OK && empty != NULL &&
+                  count_type(empty, ids.document) == 1u && count_type(empty, ids.block) == 0u,
+              "empty text still records source metadata document");
+        qwir_snapshot_release(empty);
+    }
+    qwir_binary_free(ctx, bytes);
+    qwir_snapshot_release(snap);
+    qwir_snapshot_release(edited);
+    qwir_context_release(ctx);
+    qwir_context_release(decoder);
+    printf("m5_text_ir_test: checks=%d failures=%d\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}
