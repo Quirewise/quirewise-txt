@@ -115,6 +115,14 @@ whenever a provider recognises the bytes (HTML claims doctype/`<html` prefixes).
 
 ## Status
 
+### M5-B optional encoding preprocessing
+
+An experimental opt-in target `-DQUIREWISE_TXT_BUILD_M5_ENCODING=ON` builds
+`Quirewise::TxtM5` (`quirewise/txt/m5_encoding.h`) for explicit UTF-16/UTF-8/
+ISO-8859-1 decoding to UTF-8 with diagnostics and budgets. It is separate
+from and does not alter the default TXT/Markdown providers. See
+[docs/M5-ENCODING.md](docs/M5-ENCODING.md).
+
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the
 future `quirewise-text` family package, which will also own RTF (see

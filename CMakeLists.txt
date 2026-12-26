@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.21)
 project(QuirewiseTxt VERSION 0.9.0 LANGUAGES C)
 
 option(QUIREWISE_BUILD_SHARED "Build Quirewise libraries as shared libraries" OFF)
+option(QUIREWISE_TXT_BUILD_M5_ENCODING
+    "Build the optional M5 plain-text encoding preprocessing target" OFF)
 
 if(QUIREWISE_BUILD_SHARED)
     set(QW_LIBRARY_TYPE SHARED)
@@ -88,7 +90,8 @@ install(TARGETS quirewise_txt EXPORT QuirewiseTxtTargets
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-    PATTERN "internal" EXCLUDE)
+    PATTERN "internal" EXCLUDE
+    PATTERN "m5_encoding.h" EXCLUDE)
 install(EXPORT QuirewiseTxtTargets
     FILE QuirewiseTxtTargets.cmake
     NAMESPACE Quirewise::
@@ -138,6 +141,77 @@ if(BUILD_TESTING)
     target_compile_features(quirewise_markdown_test PRIVATE c_std_11)
     target_link_libraries(quirewise_markdown_test PRIVATE Quirewise::Txt)
     add_test(NAME quirewise_markdown COMMAND quirewise_markdown_test)
+endif()
+
+# Optional M5-B encoding preprocessing. Default build above is unchanged.
+if(QUIREWISE_TXT_BUILD_M5_ENCODING)
+    add_library(quirewise_txt_m5 ${QW_LIBRARY_TYPE} src/m5_encoding.c)
+    add_library(Quirewise::TxtM5 ALIAS quirewise_txt_m5)
+    set_target_properties(quirewise_txt_m5 PROPERTIES
+        EXPORT_NAME TxtM5
+        OUTPUT_NAME quirewise_txt_m5
+        POSITION_INDEPENDENT_CODE ON
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF)
+    target_compile_features(quirewise_txt_m5 PUBLIC c_std_11)
+    target_include_directories(quirewise_txt_m5
+        PUBLIC
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    if(QUIREWISE_BUILD_SHARED)
+        target_compile_definitions(quirewise_txt_m5
+            PRIVATE QUIREWISE_TXT_M5_EXPORTS
+            PUBLIC QUIREWISE_TXT_M5_SHARED)
+        if(NOT WIN32)
+            set_target_properties(quirewise_txt_m5 PROPERTIES
+                C_VISIBILITY_PRESET hidden
+                VISIBILITY_INLINES_HIDDEN ON)
+        endif()
+    endif()
+    if(MSVC)
+        target_compile_options(quirewise_txt_m5 PRIVATE /W4)
+    else()
+        target_compile_options(quirewise_txt_m5 PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow
+            -Wstrict-prototypes -Wmissing-prototypes)
+    endif()
+    install(TARGETS quirewise_txt_m5 EXPORT QuirewiseTxtM5Targets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(FILES include/quirewise/txt/m5_encoding.h
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quirewise/txt")
+    install(EXPORT QuirewiseTxtM5Targets
+        FILE QuirewiseTxtM5Targets.cmake
+        NAMESPACE Quirewise::
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/QuirewiseTxtM5")
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/QuirewiseTxtM5Config.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtM5Config.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/QuirewiseTxtM5")
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtM5ConfigVersion.cmake"
+        VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtM5Config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/QuirewiseTxtM5ConfigVersion.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/QuirewiseTxtM5")
+    if(BUILD_TESTING)
+        add_executable(quirewise_txt_m5_encoding_test tests/m5_encoding_test.c)
+        target_compile_features(quirewise_txt_m5_encoding_test PRIVATE c_std_11)
+        target_link_libraries(quirewise_txt_m5_encoding_test PRIVATE
+            Quirewise::TxtM5 Quirewise::Txt)
+        target_compile_definitions(quirewise_txt_m5_encoding_test PRIVATE
+            QWTXT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+        if(MSVC)
+            target_compile_options(quirewise_txt_m5_encoding_test PRIVATE /W4)
+        else()
+            target_compile_options(quirewise_txt_m5_encoding_test PRIVATE
+                -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(NAME quirewise_txt_m5_encoding COMMAND quirewise_txt_m5_encoding_test)
+    endif()
 endif()
 
 if(QUIREWISE_BUILD_SHARED AND WIN32)
