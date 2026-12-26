@@ -132,7 +132,8 @@ enum {
     QWTXT_M5_LINE_END_INPUT = 0,
     QWTXT_M5_LINE_END_SOFT = 1,
     QWTXT_M5_LINE_END_HARD = 2,
-    QWTXT_M5_LINE_MARKER = 4u
+    QWTXT_M5_LINE_MARKER = 4u,
+    QWTXT_M5_LINE_PAGE_BREAK_BEFORE = 8u
 };
 
 typedef struct QwtxtM5Line {

@@ -136,6 +136,25 @@ int main(void) {
             CHECK(doc != QWIR_OBJECT_ID_NONE &&
                       qwir_snapshot_get_property(snap, doc, "flags", &v) == QWIR_OK &&
                       v.as.integer == 0, "plain runs carry explicit zero style flags");
+            {
+                QwtxtM5ReflowOptions po;
+                QwtxtM5Layout pl;
+                memset(&po, 0, sizeof(po));
+                memset(&pl, 0, sizeof(pl));
+                po.struct_size = (uint32_t)sizeof(po);
+                po.abi_version = QWTXT_M5_IR_ABI_VERSION;
+                po.width_pts = 400.0; po.height_pts = 100.0; po.margin_pts = 5.0;
+                po.leading_pts = 10.0; po.space_width_pts = 5.0; po.font_size_pts = 10.0;
+                po.measure.advance = test_advance;
+                CHECK(qwtxt_m5_reflow_ir(snap, &ids, &po, &pl) == QWIR_OK &&
+                          pl.line_count == 5u && pl.page_count == 2u &&
+                          (pl.lines[4].end_flags & QWTXT_M5_LINE_PAGE_BREAK_BEFORE) != 0u &&
+                          (pl.lines[3].end_flags & QWTXT_M5_LINE_PAGE_BREAK_BEFORE) == 0u &&
+                          pl.lines[3].page_index == 0u && pl.lines[4].page_index == 1u &&
+                          pl.lines[4].line_in_page == 0u && pl.lines[4].y == 5.0,
+                      "explicit plain-text page_break starts a fresh page even when prior page has room");
+                qwtxt_m5_layout_free(&pl);
+            }
             CHECK(qwir_binary_encode(ctx, snap, &bytes, &bytes_size) == QWIR_OK && bytes != NULL &&
                       qwir_context_create(NULL, &decoder) == QWIR_OK &&
                       qwtxt_m5_ir_register_dialect(decoder, &dids) == QWIR_OK &&

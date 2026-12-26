@@ -135,6 +135,8 @@ counter inventory for discarded heading/list/quote/code/other block roles,
 inline styles and links. `qwtxt_m5_reflow_ir` calls the standalone Layout
 library with caller-measured tokens for greedy dual-width wrapping, fixed-
 leading pagination, hanging first-line list markers and source run/byte spans.
+Explicit plain-text page-break blocks force the following nonempty block onto
+a fresh page through the same Layout pagination path.
 `qwtxt_m5_ir_to_markdown` reconstructs canonical ATX headings, nested list
 markers, blockquotes, fenced code, inline styles and links from the edited
 snapshot; re-importing checks semantic round-trip.

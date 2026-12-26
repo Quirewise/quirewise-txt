@@ -77,6 +77,7 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
     uint8_t *used = NULL;
     uint32_t i, total, bc = 0u, rc = 0u;
     size_t bi, ri, line_count = 0u, page_count;
+    int pending_break = 0;
     QwirStatus status = QWIR_OK;
     double column_width, column_height;
     if (out == NULL) return QWIR_E_INVALID_ARGUMENT;
@@ -137,7 +138,7 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
         uint8_t *text = NULL;
         QwlLineBox *boxes = NULL;
         size_t nboxes, k;
-        int is_list, is_break_block;
+    int is_list, is_break_block;
         double marker_width = 0.0;
         size_t rp;
         for (rp = 0u; rp < bc; ++rp)
@@ -152,6 +153,7 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
                 !rf_eq(b->kind, b->kind_size, "caption") && !rf_eq(b->kind, b->kind_size, "footnote")) {
                 status = QWIR_E_UNSUPPORTED; goto done;
             }
+            if (rf_eq(b->kind, b->kind_size, "page_break")) pending_break = 1;
             continue;
         }
         for (rp = 0u; rp < rc; ++rp) {
@@ -293,27 +295,42 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
                     ln->marker_width = marker_width;
                 }
             }
+            if (pending_break && nboxes != 0u) {
+                lines[line_count].end_flags |= QWTXT_M5_LINE_PAGE_BREAK_BEFORE;
+                pending_break = 0;
+            }
             line_count += nboxes;
             free(boxes);
         }
         free(text); free(items);
     }
     if (line_count != 0u) {
-        page_count = qwl_paginate_lines(line_count, column_height, o->leading_pts, NULL, 0u);
-        if (page_count == TXT_REFLOW_INVALID) { status = QWIR_E_CORRUPT; goto done; }
-        slices = (QwlPageSlice *)calloc(page_count, sizeof(*slices));
-        if (slices == NULL) { status = QWIR_E_NOMEM; goto done; }
-        if (qwl_paginate_lines(line_count, column_height, o->leading_pts, slices, page_count) != page_count) {
-            status = QWIR_E_CORRUPT; goto done;
-        }
-        for (bi = 0u; bi < page_count; ++bi) {
-            size_t q;
-            for (q = 0u; q < slices[bi].line_count; ++q) {
-                QwtxtM5Line *ln = &lines[slices[bi].first_line + q];
-                ln->page_index = (uint32_t)bi;
-                ln->line_in_page = (uint32_t)q;
-                ln->y = o->margin_pts + (double)q * o->leading_pts;
+        size_t segment = 0u;
+        page_count = 0u;
+        while (segment < line_count) {
+            size_t segment_count = 1u, pages, page;
+            while (segment + segment_count < line_count &&
+                   (lines[segment + segment_count].end_flags & QWTXT_M5_LINE_PAGE_BREAK_BEFORE) == 0u)
+                ++segment_count;
+            pages = qwl_paginate_lines(segment_count, column_height, o->leading_pts, NULL, 0u);
+            if (pages == TXT_REFLOW_INVALID) { status = QWIR_E_CORRUPT; goto done; }
+            free(slices);
+            slices = (QwlPageSlice *)calloc(pages, sizeof(*slices));
+            if (slices == NULL) { status = QWIR_E_NOMEM; goto done; }
+            if (qwl_paginate_lines(segment_count, column_height, o->leading_pts, slices, pages) != pages) {
+                status = QWIR_E_CORRUPT; goto done;
             }
+            for (page = 0u; page < pages; ++page) {
+                size_t q;
+                for (q = 0u; q < slices[page].line_count; ++q) {
+                    QwtxtM5Line *ln = &lines[segment + slices[page].first_line + q];
+                    ln->page_index = (uint32_t)(page_count + page);
+                    ln->line_in_page = (uint32_t)q;
+                    ln->y = o->margin_pts + (double)q * o->leading_pts;
+                }
+            }
+            page_count += pages;
+            segment += segment_count;
         }
     } else page_count = 0u;
     out->lines = lines; out->line_count = line_count; out->page_count = page_count;
