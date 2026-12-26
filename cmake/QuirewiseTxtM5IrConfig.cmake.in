@@ -5,6 +5,7 @@ find_dependency(QuirewiseTxt CONFIG)
 find_dependency(QuirewiseIr CONFIG)
 find_dependency(QuirewiseLayout CONFIG)
 find_dependency(QuirewiseShaping CONFIG)
+find_dependency(QuirewiseFont CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/QuirewiseTxtM5IrTargets.cmake")
 
 check_required_components(QuirewiseTxtM5Ir)

@@ -212,6 +212,17 @@ typedef struct QwtxtM5ShapedMeasure {
 QWTXT_M5_IR_API double qwtxt_m5_shaped_advance(
     void *userdata, const uint8_t *utf8, size_t size, double font_size_pts);
 
+typedef struct QwtxtM5TtfFont {
+    const uint8_t *data;
+    size_t size;
+} QwtxtM5TtfFont;
+
+/* QwtxtM5GlyphLookup adapter for caller-owned plain TrueType sfnt bytes,
+ * backed by the standalone Font library's cmap/hmtx readers. Missing or
+ * malformed glyphs return 0 with *advance_1000=0; advances saturate uint16. */
+QWTXT_M5_IR_API uint32_t qwtxt_m5_ttf_lookup(void *userdata, uint32_t scalar,
+                                              uint16_t *advance_1000);
+
 #ifdef __cplusplus
 }
 #endif

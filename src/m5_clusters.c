@@ -1,6 +1,7 @@
 /* M5-B: shape TXT QWIR word scalars with standalone Shaping, trace sources. */
 #include "quirewise/txt/m5_text_ir.h"
 
+#include "quirewise/font/font.h"
 #include "quirewise/shaping/shaping.h"
 
 #include <math.h>
@@ -296,4 +297,18 @@ double qwtxt_m5_shaped_advance(void *userdata, const uint8_t *utf8, size_t size,
 failed:
     free(scalars); free(order); free(words); free(boundaries); free(clusters); free(glyphs);
     return -1.0;
+}
+
+uint32_t qwtxt_m5_ttf_lookup(void *userdata, uint32_t scalar,
+                             uint16_t *advance_1000) {
+    const QwtxtM5TtfFont *font = (const QwtxtM5TtfFont *)userdata;
+    uint32_t gid, advance;
+    if (advance_1000 != NULL) *advance_1000 = 0u;
+    if (font == NULL || font->data == NULL || font->size == 0u ||
+        scalar == 0u || advance_1000 == NULL) return 0u;
+    gid = qwf_truetype_gid_for_code(font->data, font->size, scalar);
+    if (gid == 0u) return 0u;
+    advance = qwf_truetype_advance_1000(font->data, font->size, gid);
+    *advance_1000 = advance > 65535u ? 65535u : (uint16_t)advance;
+    return gid;
 }

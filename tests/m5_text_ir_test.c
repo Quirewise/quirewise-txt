@@ -312,6 +312,49 @@ int main(void) {
         ro.width_pts = 75.0;
         qwtxt_m5_layout_free(&shaped);
         {
+            uint8_t *ttf_data = load("demo.ttf", &plain_size);
+            QwtxtM5TtfFont font;
+            QwtxtM5ShapedMeasure ttf_measure;
+            QwtxtM5ReflowOptions ttf_options;
+            QwtxtM5ShapedGlyph *ttf_glyphs = NULL;
+            QwirSnapshot *ttf_snap = NULL;
+            QwtxtM5Line *dummy_unused = NULL;
+            size_t ttf_glyph_count = 0u;
+            uint16_t probe_advance = 99u;
+            (void)dummy_unused;
+            memset(&font, 0, sizeof(font));
+            font.data = ttf_data; font.size = plain_size;
+            CHECK(ttf_data != NULL &&
+                      qwtxt_m5_ttf_lookup(&font, 'Z', &probe_advance) == 0u &&
+                      probe_advance == 0u && qwtxt_m5_ttf_lookup(NULL, 'A', &probe_advance) == 0u,
+                  "TrueType lookup returns missing for unmapped scalar and invalid font");
+            CHECK(qwtxt_m5_ir_import(ctx, &ids, (const uint8_t *)"AA", 2u,
+                      QWTXT_M5_FLAVOR_PLAIN, "UTF-8", 0u, 2u, NULL, &ttf_snap) == QWIR_OK &&
+                      qwtxt_m5_shape_ir(ttf_snap, &ids, qwtxt_m5_ttf_lookup,
+                          &font, 10.0, &ttf_glyphs, &ttf_glyph_count) == QWIR_OK &&
+                      ttf_glyph_count == 2u && ttf_glyphs[0].gid == 1u &&
+                      ttf_glyphs[0].advance_1000 == 700u && ttf_glyphs[0].advance_pts == 7.0 &&
+                      ttf_glyphs[1].source_offset == 1u,
+                  "real TrueType cmap/hmtx advances reach Shaping and source byte spans");
+            memset(&shaped, 0, sizeof(shaped));
+            ttf_measure.lookup = qwtxt_m5_ttf_lookup; ttf_measure.user = &font;
+            memset(&ttf_options, 0, sizeof(ttf_options));
+            ttf_options.struct_size = (uint32_t)sizeof(ttf_options);
+            ttf_options.abi_version = QWTXT_M5_IR_ABI_VERSION;
+            ttf_options.width_pts = 100.0; ttf_options.height_pts = 100.0;
+            ttf_options.margin_pts = 5.0; ttf_options.leading_pts = 10.0;
+            ttf_options.space_width_pts = 5.0; ttf_options.font_size_pts = 10.0;
+            ttf_options.measure.advance = qwtxt_m5_shaped_advance;
+            ttf_options.measure.userdata = &ttf_measure;
+            CHECK(qwtxt_m5_reflow_ir(ttf_snap, &ids, &ttf_options, &shaped) == QWIR_OK &&
+                      shaped.line_count == 1u && shaped.lines[0].width == 14.0,
+                  "Font hmtx advances summed by Shaping directly determine Layout width");
+            qwtxt_m5_layout_free(&shaped);
+            qwtxt_m5_clusters_free(ttf_glyphs);
+            qwir_snapshot_release(ttf_snap);
+            free(ttf_data);
+        }
+        {
             size_t li;
             int geom = 1, markers = 0, marker_bad = 0, order_ok = 1, sources = 0;
             uint64_t last_block = 0u, last_offset = 0u;

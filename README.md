@@ -149,6 +149,8 @@ library with a caller glyph lookup and returns source Run, scalar span,
 source-byte range, gid, RTL bit and advance for every shaped glyph.
 `qwtxt_m5_shaped_advance` is a drop-in Layout measurement callback backed by
 that shaping path, so reflow line widths can use shaped advances directly.
+`qwtxt_m5_ttf_lookup` adapts caller-owned plain TrueType bytes through the
+standalone Font cmap/hmtx readers into a real glyph-id/advance lookup.
 
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the
