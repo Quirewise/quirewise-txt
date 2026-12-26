@@ -103,15 +103,15 @@ QwirStatus qwtxt_m5_shape_ir(const QwirSnapshot *snapshot,
         memset(&b, 0, sizeof(b));
         for (i = 0u; i < total; ++i) {
             QwirObjectInfo info;
-            int64_t order;
+            int64_t block_order;
             if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK ||
                 info.type != ids->block) continue;
-            if (!cl_int(snapshot, info.id, "order", &order) || order != (int64_t)bi) continue;
+            if (!cl_int(snapshot, info.id, "order", &block_order) || block_order != (int64_t)bi) continue;
             b.id = info.id;
-            if (!cl_str(snapshot, info.id, "kind", &b.kind, &b.kind_size) || order < 0) {
+            if (!cl_str(snapshot, info.id, "kind", &b.kind, &b.kind_size) || block_order < 0) {
                 status = QWIR_E_CORRUPT; goto done;
             }
-            b.order = order; found_block = info.id; break;
+            b.order = block_order; found_block = info.id; break;
         }
         if (found_block == QWIR_OBJECT_ID_NONE) { status = QWIR_E_CORRUPT; goto done; }
         if (!cl_eq(b.kind, b.kind_size, "paragraph") && !cl_eq(b.kind, b.kind_size, "heading") &&
@@ -240,4 +240,60 @@ word_done:
 done:
     free(runs); free(result);
     return status;
+}
+
+double qwtxt_m5_shaped_advance(void *userdata, const uint8_t *utf8, size_t size,
+                               double font_size_pts) {
+    const QwtxtM5ShapedMeasure *measure = (const QwtxtM5ShapedMeasure *)userdata;
+    uint32_t *scalars = NULL, *order = NULL, *words = NULL;
+    size_t *boundaries = NULL, got = 0u, i, n = 0u;
+    QwsCluster *clusters = NULL;
+    QwsGlyph *glyphs = NULL;
+    QwsShapeWork work;
+    QwsGlyphLookup lookup = NULL;
+    QwsStatus shaped;
+    double total = 0.0;
+    if (measure == NULL || measure->lookup == NULL || (utf8 == NULL && size != 0u) ||
+        !isfinite(font_size_pts) || font_size_pts <= 0.0) return -1.0;
+    if (size == 0u) return 0.0;
+    scalars = (uint32_t *)calloc(size, sizeof(*scalars));
+    order = (uint32_t *)calloc(size, sizeof(*order));
+    words = (uint32_t *)calloc(size * 2u, sizeof(*words));
+    boundaries = (size_t *)calloc(size + 1u, sizeof(*boundaries));
+    clusters = (QwsCluster *)calloc(size, sizeof(*clusters));
+    glyphs = (QwsGlyph *)calloc(size, sizeof(*glyphs));
+    if (scalars == NULL || order == NULL || words == NULL || boundaries == NULL ||
+        clusters == NULL || glyphs == NULL) goto failed;
+    i = 0u;
+    while (i < size) {
+        uint32_t cp; size_t extra, q;
+        uint8_t first = utf8[i];
+        if (first < 0x80u) { cp = first; extra = 0u; }
+        else if ((first & 0xE0u) == 0xC0u && i + 1u < size && first >= 0xC2u) { cp = first & 0x1Fu; extra = 1u; }
+        else if ((first & 0xF0u) == 0xE0u && i + 2u < size) { cp = first & 0x0Fu; extra = 2u; }
+        else if ((first & 0xF8u) == 0xF0u && i + 3u < size && first <= 0xF4u) { cp = first & 0x07u; extra = 3u; }
+        else goto failed;
+        for (q = 1u; q <= extra; ++q) {
+            uint8_t next = utf8[i + q];
+            if ((next & 0xC0u) != 0x80u) goto failed;
+            if (q == 1u && ((first == 0xE0u && next < 0xA0u) ||
+                (first == 0xEDu && next >= 0xA0u) || (first == 0xF0u && next < 0x90u) ||
+                (first == 0xF4u && next >= 0x90u))) goto failed;
+            cp = (cp << 6) | (next & 0x3Fu);
+        }
+        if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) goto failed;
+        scalars[n++] = cp;
+        i += extra + 1u;
+    }
+    work.boundaries = boundaries; work.clusters = clusters;
+    work.order = order; work.words = words;
+    memcpy(&lookup, &measure->lookup, sizeof(lookup));
+    shaped = qws_shape_run(scalars, n, lookup, measure->user, work, glyphs, &got);
+    if (shaped != QWS_OK || got > n) goto failed;
+    for (i = 0u; i < got; ++i) total += (double)glyphs[i].advance / 1000.0 * font_size_pts;
+    free(scalars); free(order); free(words); free(boundaries); free(clusters); free(glyphs);
+    return isfinite(total) ? total : -1.0;
+failed:
+    free(scalars); free(order); free(words); free(boundaries); free(clusters); free(glyphs);
+    return -1.0;
 }

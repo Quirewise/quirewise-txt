@@ -200,6 +200,18 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_shape_ir(
     QwtxtM5ShapedGlyph **out_glyphs, size_t *out_count);
 QWTXT_M5_IR_API void qwtxt_m5_clusters_free(void *glyphs);
 
+typedef struct QwtxtM5ShapedMeasure {
+    QwtxtM5GlyphLookup lookup;
+    void *user;
+} QwtxtM5ShapedMeasure;
+
+/* Drop-in QwtxtM5Measure.advance callback backed by Shaping. It decodes one
+ * UTF-8 word and sums shaped 1/1000 advances at the supplied point size.
+ * Returns -1 without a glyph lookup or for malformed UTF-8, which Layout
+ * rejects as an invalid measurement. */
+QWTXT_M5_IR_API double qwtxt_m5_shaped_advance(
+    void *userdata, const uint8_t *utf8, size_t size, double font_size_pts);
+
 #ifdef __cplusplus
 }
 #endif

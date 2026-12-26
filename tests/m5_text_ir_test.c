@@ -100,6 +100,12 @@ static uint32_t test_lookup(void *user, uint32_t scalar, uint16_t *advance) {
     return scalar == 0u ? 0u : scalar;
 }
 
+static uint32_t test_weighted_lookup(void *user, uint32_t scalar, uint16_t *advance) {
+    (void)user;
+    *advance = scalar == 'i' ? 200u : (scalar == 'm' ? 1000u : 500u);
+    return scalar == 0u ? 0u : scalar;
+}
+
 int main(void) {
     QwirContext *ctx = NULL, *decoder = NULL;
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
@@ -116,6 +122,8 @@ int main(void) {
     QwirValue v;
     QwirStatus t_begin = QWIR_E_CORRUPT, t_set = QWIR_E_CORRUPT, t_commit = QWIR_E_CORRUPT;
     QwtxtM5Layout wide, narrow;
+    QwtxtM5Layout shaped;
+    QwtxtM5ShapedMeasure shaped_measure;
     QwtxtM5ReflowOptions ro;
     CHECK(qwir_context_create(NULL, &ctx) == QWIR_OK && ctx != NULL, "QWIR context create");
     CHECK(qwtxt_m5_ir_register_dialect(ctx, &ids) == QWIR_OK &&
@@ -285,6 +293,24 @@ int main(void) {
                   narrow.line_count > wide.line_count &&
                   narrow.page_count >= wide.page_count && narrow.page_count > 1u,
               "narrow column wraps into strictly more lines and pages");
+        memset(&shaped, 0, sizeof(shaped));
+        shaped_measure.lookup = test_weighted_lookup;
+        shaped_measure.user = NULL;
+        ro.width_pts = 220.0;
+        ro.measure.advance = qwtxt_m5_shaped_advance;
+        ro.measure.userdata = &shaped_measure;
+        CHECK(qwtxt_m5_reflow_ir(edited, &ids, &ro, &shaped) == QWIR_OK &&
+                  shaped.line_count > 10u && shaped.page_count > 1u &&
+                  shaped.lines[0].width != wide.lines[0].width &&
+                  shaped.lines[0].width < wide.lines[0].width,
+              "Shaping-weighted word advances drive Layout widths without stale cached metrics");
+        CHECK(qwtxt_m5_shaped_advance(&shaped_measure, (const uint8_t *)"\xFF", 1u, 10.0) < 0.0 &&
+                  qwtxt_m5_shaped_advance(&shaped_measure, (const uint8_t *)"A", 1u, 0.0) < 0.0,
+              "shaped measure rejects malformed UTF-8 and invalid size");
+        ro.measure.advance = test_advance;
+        ro.measure.userdata = NULL;
+        ro.width_pts = 75.0;
+        qwtxt_m5_layout_free(&shaped);
         {
             size_t li;
             int geom = 1, markers = 0, marker_bad = 0, order_ok = 1, sources = 0;
@@ -434,6 +460,7 @@ int main(void) {
     }
     qwtxt_m5_layout_free(&wide);
     qwtxt_m5_layout_free(&narrow);
+    qwtxt_m5_layout_free(&shaped);
     qwtxt_m5_ir_free(rebuilt);
     qwir_binary_free(ctx, bytes);
     qwir_snapshot_release(snap);

@@ -147,6 +147,8 @@ inline code selects a delimiter longer than any contained backtick run.
 `qwtxt_m5_shape_ir` sends QWIR word scalars through the standalone Shaping
 library with a caller glyph lookup and returns source Run, scalar span,
 source-byte range, gid, RTL bit and advance for every shaped glyph.
+`qwtxt_m5_shaped_advance` is a drop-in Layout measurement callback backed by
+that shaping path, so reflow line widths can use shaped advances directly.
 
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the
