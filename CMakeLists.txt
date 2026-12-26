@@ -32,7 +32,22 @@ if(QUIREWISE_TXT_BUILD_M5_TEXT_IR)
             find_package(QuirewiseLayout CONFIG REQUIRED)
         endif()
     endif()
-    add_library(quirewise_txt_m5_ir ${QW_LIBRARY_TYPE} src/m5_text_ir.c src/m5_reflow.c)
+    if(NOT TARGET Quirewise::Shaping)
+        if(QUIREWISE_SHAPING_SOURCE_DIR)
+            set(_QW_TXT_SAVED_BUILD_TESTING ${BUILD_TESTING})
+            set(BUILD_TESTING OFF)
+            add_subdirectory("${QUIREWISE_SHAPING_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/quirewise-shaping")
+            if(EXISTS "${CMAKE_CURRENT_BINARY_DIR}/quirewise-shaping/_deps/quirewise-unicode/cmake_install.cmake")
+                install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/quirewise-shaping/_deps/quirewise-unicode/cmake_install.cmake")
+            endif()
+            set(BUILD_TESTING ${_QW_TXT_SAVED_BUILD_TESTING})
+            unset(_QW_TXT_SAVED_BUILD_TESTING)
+        else()
+            find_package(QuirewiseShaping CONFIG REQUIRED)
+        endif()
+    endif()
+    add_library(quirewise_txt_m5_ir ${QW_LIBRARY_TYPE}
+        src/m5_text_ir.c src/m5_reflow.c src/m5_clusters.c)
     add_library(Quirewise::TxtM5Ir ALIAS quirewise_txt_m5_ir)
     set_target_properties(quirewise_txt_m5_ir PROPERTIES
         EXPORT_NAME TxtM5Ir OUTPUT_NAME quirewise_txt_m5_ir
@@ -42,7 +57,8 @@ if(QUIREWISE_TXT_BUILD_M5_TEXT_IR)
     target_include_directories(quirewise_txt_m5_ir PUBLIC
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-    target_link_libraries(quirewise_txt_m5_ir PUBLIC Quirewise::Txt Quirewise::Ir Quirewise::Layout)
+    target_link_libraries(quirewise_txt_m5_ir PUBLIC
+        Quirewise::Txt Quirewise::Ir Quirewise::Layout Quirewise::Shaping)
     if(QUIREWISE_BUILD_SHARED)
         target_compile_definitions(quirewise_txt_m5_ir PRIVATE QUIREWISE_TXT_M5_IR_EXPORTS
             PUBLIC QUIREWISE_TXT_M5_IR_SHARED)

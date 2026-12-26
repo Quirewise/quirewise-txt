@@ -93,6 +93,13 @@ static double test_advance(void *userdata, const uint8_t *utf8, size_t size,
     return (double)size * font_size * 0.5;
 }
 
+static uint32_t test_lookup(void *user, uint32_t scalar, uint16_t *advance) {
+    (void)user;
+    if (scalar == 0x301u) { *advance = 0u; return scalar; }
+    *advance = 500u;
+    return scalar == 0u ? 0u : scalar;
+}
+
 int main(void) {
     QwirContext *ctx = NULL, *decoder = NULL;
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
@@ -319,6 +326,32 @@ int main(void) {
             CHECK(qwtxt_m5_reflow_ir(edited, &ids, &bad, &badlayout) == QWIR_E_INVALID_ARGUMENT &&
                       badlayout.lines == NULL && badlayout.line_count == 0u,
                   "degenerate width fails closed without a layout");
+        }
+        {
+            QwtxtM5ShapedGlyph *glyphs = NULL;
+            size_t glyph_count = 0u, gi, strong_count = 0u, offset = 10u;
+            double strong_width = 0.0;
+            int source_ok = 1;
+            CHECK(edited != NULL && qwtxt_m5_shape_ir(edited, &ids, test_lookup,
+                      NULL, 10.0, &glyphs, &glyph_count) == QWIR_OK &&
+                      glyphs != NULL && glyph_count > 50u,
+                  "standalone Shaping maps QWIR words to scalar glyphs");
+            for (gi = 0u; gi < glyph_count; ++gi) {
+                if (glyphs[gi].source_length == 0u || glyphs[gi].run == QWIR_OBJECT_ID_NONE ||
+                    glyphs[gi].advance_pts < 0.0 || glyphs[gi].rtl != 0u) source_ok = 0;
+                if (glyphs[gi].run == bold) {
+                    if (glyphs[gi].source_offset != offset || glyphs[gi].source_length != 1u ||
+                        glyphs[gi].source_count != 1u) source_ok = 0;
+                    ++offset; ++strong_count; strong_width += glyphs[gi].advance_pts;
+                }
+            }
+            CHECK(source_ok != 0 && strong_count == 6u && offset == 16u && strong_width == 30.0,
+                  "clusters retain Run id, logical scalar scope and contiguous source bytes/advance");
+            qwtxt_m5_clusters_free(glyphs);
+            glyphs = (QwtxtM5ShapedGlyph *)(uintptr_t)1u; glyph_count = 99u;
+            CHECK(qwtxt_m5_shape_ir(edited, &ids, NULL, NULL, 10.0, &glyphs, &glyph_count) ==
+                      QWIR_E_INVALID_ARGUMENT && glyphs == NULL && glyph_count == 0u,
+                  "missing glyph lookup fails closed and clears shaped output");
         }
         {
             static const char expected_md[] =

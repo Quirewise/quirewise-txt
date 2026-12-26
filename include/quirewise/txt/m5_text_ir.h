@@ -177,6 +177,29 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_reflow_ir(
     const QwtxtM5ReflowOptions *options, QwtxtM5Layout *out_layout);
 QWTXT_M5_IR_API void qwtxt_m5_layout_free(QwtxtM5Layout *layout);
 
+/* Real scalar/cluster shaping through the standalone Shaping library for
+ * words in structured TXT QWIR. The lookup supplies gid/advance_1000 per
+ * Unicode scalar; no font bytes are interpreted here. Each returned glyph
+ * names its source Run and scalar range (and corresponding block byte range)
+ * so combining/cluster provenance is explicit. Whitespace is not shaped. */
+typedef uint32_t (*QwtxtM5GlyphLookup)(void *user, uint32_t scalar,
+                                       uint16_t *advance_1000);
+typedef struct QwtxtM5ShapedGlyph {
+    QwirObjectId block, run;
+    uint64_t block_order, run_order;
+    uint64_t source_offset, source_length;
+    uint32_t source_first, source_count;
+    uint32_t gid;
+    uint16_t advance_1000;
+    uint8_t rtl;
+    double advance_pts;
+} QwtxtM5ShapedGlyph;
+QWTXT_M5_IR_API QwirStatus qwtxt_m5_shape_ir(
+    const QwirSnapshot *snapshot, const QwtxtM5IrIds *ids,
+    QwtxtM5GlyphLookup lookup, void *user, double font_size_pts,
+    QwtxtM5ShapedGlyph **out_glyphs, size_t *out_count);
+QWTXT_M5_IR_API void qwtxt_m5_clusters_free(void *glyphs);
+
 #ifdef __cplusplus
 }
 #endif
