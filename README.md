@@ -4,7 +4,7 @@ The text-family providers of the Quirewise v0.4 contract, and the reference
 implementation of the provider SDK: plain text (read/write), HTML (read/write) and
 Markdown (read/write).
 
-`Quirewise::Txt` is an independent, MIT-licensed C11 library. It depends only on
+`Quirewise::Txt` is an independent, Apache-2.0-licensed C11 library. It depends only on
 `Quirewise::Core`.
 
 Public headers: `quirewise/txt/txt.h` (providers) and
