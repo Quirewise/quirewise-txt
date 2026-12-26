@@ -2,6 +2,7 @@
 #include "quirewise/txt/m5_text_ir.h"
 
 #include "quirewise/layout/layout.h"
+#include "quirewise/unicode/unicode.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -49,12 +50,58 @@ static int rf_eq(const uint8_t *d, size_t n, const char *text) {
     return n == m && memcmp(d, text, m) == 0;
 }
 
+/* Keep the ASCII path allocation-free here. For other blocks, intersect
+ * scalar line opportunities and grapheme boundaries, then map to bytes. */
+static QwirStatus rf_soft_breaks(const uint8_t *text, size_t size, uint8_t **out) {
+    uint32_t *scalars;
+    size_t *line, *cluster, count, nline, ncluster, i, l = 0, g = 0, offset = 0;
+    uint8_t *allowed;
+    *out = NULL;
+    for (i = 0; i < size && text[i] < 0x80; ++i) {}
+    if (i == size) return QWIR_OK;
+    if (size > SIZE_MAX / sizeof(*scalars)) return QWIR_E_LIMIT;
+    scalars = malloc(size * sizeof(*scalars));
+    if (!scalars) return QWIR_E_NOMEM;
+    if (!qwu_utf8_to_utf32(text, size, scalars, size, &count)) {
+        free(scalars);
+        return QWIR_E_CORRUPT;
+    }
+    if (count >= SIZE_MAX / sizeof(*cluster)) {
+        free(scalars);
+        return QWIR_E_LIMIT;
+    }
+    line = malloc(count * sizeof(*line));
+    cluster = malloc((count + 1u) * sizeof(*cluster));
+    allowed = calloc(size, 1);
+    if (!line || !cluster || !allowed) {
+        free(line); free(cluster); free(allowed); free(scalars);
+        return QWIR_E_NOMEM;
+    }
+    nline = qwu_line_break_offsets(scalars, count, line, count);
+    ncluster = qwu_grapheme_boundaries(scalars, count, cluster, count + 1u);
+    for (i = 0; i < size; ++i) {
+        if ((text[i] & 0xc0u) == 0x80u) continue;
+        while (l < nline && line[l] < offset) ++l;
+        while (g < ncluster && cluster[g] < offset) ++g;
+        if (l < nline && g < ncluster && line[l] == offset && cluster[g] == offset)
+            allowed[i] = 1;
+        ++offset;
+    }
+    free(line); free(cluster); free(scalars);
+    *out = allowed;
+    return QWIR_OK;
+}
+
 static int rf_grow_items(RfItem **items, size_t *cap, size_t need) {
     size_t next;
     RfItem *p;
     if (need <= *cap) return 1;
     next = *cap == 0u ? 32u : *cap;
-    while (next < need) next *= 2u;
+    while (next < need) {
+        if (next > SIZE_MAX / 2u) return 0;
+        next *= 2u;
+    }
+    if (next > SIZE_MAX / sizeof(*p)) return 0;
     p = (RfItem *)realloc(*items, next * sizeof(*p));
     if (p == NULL) return 0;
     *items = p; *cap = next; return 1;
@@ -75,6 +122,7 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
     QwtxtM5Line *lines = NULL;
     QwlPageSlice *slices = NULL;
     uint8_t *used = NULL;
+    uint8_t *soft = NULL;
     uint32_t i, total, bc = 0u, rc = 0u;
     size_t bi, ri, line_count = 0u, page_count;
     int pending_break = 0;
@@ -193,6 +241,8 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
             }
             indent = marker_width;
         }
+        status = rf_soft_breaks(text, total_bytes, &soft);
+        if (status != QWIR_OK) { free(text); goto done; }
         pos = 0u;
         while (pos < total_bytes) {
             size_t start = pos, len;
@@ -205,11 +255,15 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
                 while (pos < total_bytes && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
                 len = pos - start;
             } else {
-                kind = QWL_WRAP_WORD;
-                while (pos < total_bytes && text[pos] != '\n' && text[pos] != ' ' && text[pos] != '\t') ++pos;
+                kind = start && soft && soft[start] && text[start - 1u] != ' ' &&
+                       text[start - 1u] != '\t' && text[start - 1u] != '\n'
+                       ? QWL_WRAP_CONTINUATION : QWL_WRAP_WORD;
+                do { ++pos; }
+                while (pos < total_bytes && text[pos] != '\n' && text[pos] != ' ' &&
+                       text[pos] != '\t' && (!soft || !soft[pos]));
                 len = pos - start;
                 width = o->measure.advance(o->measure.userdata, text + start, len, o->font_size_pts);
-                if (!isfinite(width) || width < 0.0) { free(text); status = QWIR_E_CORRUPT; goto done; }
+                if (!isfinite(width) || width < 0.0) { free(items); free(text); status = QWIR_E_CORRUPT; goto done; }
             }
             {
                 size_t at = 0u, rq;
@@ -219,7 +273,7 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
                     for (rp = 0u; rp < rc; ++rp) {
                         if (runs[rp].block == b->id && runs[rp].order == expected) { found = &runs[rp]; break; }
                     }
-                    if (found == NULL) { free(text); status = QWIR_E_CORRUPT; goto done; }
+                    if (found == NULL) { free(items); free(text); status = QWIR_E_CORRUPT; goto done; }
                     if (start < at + found->size || (found->size != 0u && start == at)) {
                         owner = found->id; break;
                     }
@@ -227,15 +281,16 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
                 }
             }
             if (!rf_grow_items(&items, &cap, item_count + 1u)) {
-                free(text); status = QWIR_E_NOMEM; goto done;
+                free(items); free(text); status = QWIR_E_NOMEM; goto done;
             }
-            items[item_count].layout.width = kind == QWL_WRAP_WORD ? width : (kind == QWL_WRAP_SPACE ? 0.0 : 0.0);
+            items[item_count].layout.width = width;
             items[item_count].layout.kind = kind;
             items[item_count].start = start;
             items[item_count].length = len;
             items[item_count].first_run = owner;
             ++item_count;
         }
+        free(soft); soft = NULL;
         if (item_count != 0u) {
             QwlWrapItem *layout_items = (QwlWrapItem *)malloc(item_count * sizeof(*layout_items));
             if (layout_items == NULL) { free(text); free(items); status = QWIR_E_NOMEM; goto done; }
@@ -337,6 +392,7 @@ QwirStatus qwtxt_m5_reflow_ir(const QwirSnapshot *snapshot,
     lines = NULL;
 
 done:
+    free(soft);
     free(lines); free(slices); free(blocks); free(runs); free(used);
     return status;
 }

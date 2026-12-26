@@ -118,7 +118,10 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_to_markdown(
 
 /* Deterministic, caller-measured reflow of structured TXT QWIR through the
  * standalone Layout library. The callback returns a finite advance >=0 in
- * points for one UTF-8 word/token; space width and leading are explicit.
+ * points for one UTF-8 token. Space width and leading are explicit.
+ * Non-ASCII blocks also wrap within tokens at Unicode line opportunities
+ * that are extended grapheme boundaries, without inserting a space. An
+ * indivisible group may exceed the column width. Offsets remain byte-based.
  * Widths below the margins or invalid metrics fail without a layout. Lines
  * are in reading order. List text is hanging-indented: on its first line the
  * marker occupies [marker_x, marker_x+marker_width] and text starts at x;

@@ -69,7 +69,8 @@ if(QUIREWISE_TXT_BUILD_M5_TEXT_IR)
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
     target_link_libraries(quirewise_txt_m5_ir PUBLIC
-        Quirewise::Txt Quirewise::Ir Quirewise::Layout Quirewise::Shaping Quirewise::Font)
+        Quirewise::Txt Quirewise::Ir Quirewise::Layout Quirewise::Shaping Quirewise::Font
+        Quirewise::Unicode)
     if(QUIREWISE_BUILD_SHARED)
         target_compile_definitions(quirewise_txt_m5_ir PRIVATE QUIREWISE_TXT_M5_IR_EXPORTS
             PUBLIC QUIREWISE_TXT_M5_IR_SHARED)

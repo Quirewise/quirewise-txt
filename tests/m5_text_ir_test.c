@@ -106,6 +106,50 @@ static uint32_t test_weighted_lookup(void *user, uint32_t scalar, uint16_t *adva
     return scalar == 0u ? 0u : scalar;
 }
 
+static void check_unicode_wrap(QwirContext *ctx, const QwtxtM5IrIds *ids) {
+    /* Han + variation selector, Han + full stop, woman scientist, Han. */
+    static const uint8_t text[] =
+        "\xe4\xb8\xad\xef\xb8\x80\xe6\x96\x87\xe3\x80\x82"
+        "\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x94\xac\xe4\xb9\xa6";
+    static const size_t offsets[] = {0, 6, 12, 23, 26};
+    QwirSnapshot *snap = NULL;
+    QwtxtM5ReflowOptions opts = {0};
+    QwtxtM5Layout layout = {0};
+    size_t i;
+    CHECK(qwtxt_m5_ir_import(ctx, ids, text, sizeof(text)-1, QWTXT_M5_FLAVOR_PLAIN,
+                              "UTF-8", 0, sizeof(text)-1, NULL, &snap) == QWIR_OK && snap,
+          "mixed CJK and emoji import");
+    if (!snap) return;
+    opts.struct_size = (uint32_t)sizeof(opts);
+    opts.abi_version = QWTXT_M5_IR_ABI_VERSION;
+    opts.height_pts = 20;
+    opts.leading_pts = 10;
+    opts.font_size_pts = 2;
+    opts.space_width_pts = 3;
+    opts.measure.advance = test_advance; /* one point per UTF-8 byte */
+    opts.width_pts = 26;
+    CHECK(qwtxt_m5_reflow_ir(snap, ids, &opts, &layout) == QWIR_OK &&
+          layout.line_count == 1 && layout.lines[0].width == 26,
+          "no synthetic gaps between adjacent ideographs and emoji");
+    qwtxt_m5_layout_free(&layout);
+    opts.width_pts = 6;
+    CHECK(qwtxt_m5_reflow_ir(snap, ids, &opts, &layout) == QWIR_OK &&
+          layout.line_count == 4 && layout.page_count == 2,
+          "CJK soft wraps respect variation selectors, closing punctuation and ZWJ");
+    if (layout.line_count == 4) {
+        for (i = 0; i < 4; ++i) {
+            const QwtxtM5Line *line = &layout.lines[i];
+            CHECK(line->source_offset == offsets[i] &&
+                  line->source_length == offsets[i+1] - offsets[i] &&
+                  line->width == (double)line->source_length &&
+                  line->page_index == i / 2 && line->first_run == layout.lines[0].first_run &&
+                  line->first_run != QWIR_OBJECT_ID_NONE, "exact cluster span, page and run");
+        }
+    }
+    qwtxt_m5_layout_free(&layout);
+    qwir_snapshot_release(snap);
+}
+
 int main(void) {
     QwirContext *ctx = NULL, *decoder = NULL;
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
@@ -131,6 +175,7 @@ int main(void) {
               ids.run != QWIR_TYPE_ID_NONE && ids.document != ids.block && ids.block != ids.run,
           "optional TXT QWIR dialect registers three object types");
     CHECK(qwtxt_m5_ir_register_dialect(ctx, &dids) == QWIR_E_DUPLICATE, "registration is not idempotent");
+    check_unicode_wrap(ctx, &ids);
     plain = load("m5_plain.txt", &plain_size);
     markdown = load("m5_markdown.md", &markdown_size);
     CHECK(plain != NULL && markdown != NULL && plain_size > 3u, "frozen fixtures load");
