@@ -90,8 +90,9 @@ int main(void) {
     QwirContext *ctx = NULL, *decoder = NULL;
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
     QwirSnapshot *snap = NULL, *empty = NULL, *roundtrip = NULL, *edited = NULL;
-    uint8_t *plain, *markdown, *bytes = NULL;
-    size_t plain_size = 0u, markdown_size = 0u, bytes_size = 0u;
+    uint8_t *plain, *markdown, *bytes = NULL, *flat = NULL;
+    size_t plain_size = 0u, markdown_size = 0u, bytes_size = 0u, flat_size = 0u, loss_count = 0u;
+    QwtxtM5Loss loss[4];
     QwirObjectId bold;
     QwirTransaction *txn = NULL;
     QwirValue v;
@@ -176,6 +177,30 @@ int main(void) {
                   find_string(edited, ids.run, "text", "italic") != QWIR_OBJECT_ID_NONE &&
                   count_type(edited, ids.run) == 22u,
               "edited revision preserves neighboring styles, blocks and counts");
+        {
+            static const char expected_flat[] =
+                "Heading One\nHeading Two\nParagraph strong and italic with strike and code plus link. "
+                "Soft line continues here.\nHard break here.\n"
+                "root one\nnested two\nnested three\nroot again\nordered child\nfirst\nsecond\nquote emphasis\n";
+            CHECK(edited != NULL && qwtxt_m5_ir_to_plain(edited, &ids, &flat, &flat_size,
+                      loss, 4u, &loss_count) == QWIR_OK && flat != NULL &&
+                      flat_size == sizeof(expected_flat) - 1u &&
+                      memcmp(flat, expected_flat, flat_size) == 0,
+                  "flattened plain text preserves visible run order and edited text without markup");
+            CHECK(loss_count == 8u && loss[0].kind == QWTXT_M5_LOSS_HEADING && loss[0].count == 2u &&
+                      loss[1].kind == QWTXT_M5_LOSS_LIST && loss[1].count == 7u &&
+                      loss[2].kind == QWTXT_M5_LOSS_QUOTE && loss[2].count == 1u &&
+                      loss[3].kind == QWTXT_M5_LOSS_BOLD && loss[3].count == 2u,
+                  "loss list reports full counts even when caller buffer is shorter");
+            CHECK(strcmp(qwtxt_m5_loss_name(QWTXT_M5_LOSS_INLINE_CODE), "inline_code") == 0 &&
+                      strcmp(qwtxt_m5_loss_name(QWTXT_M5_LOSS_OTHER_STYLE), "other_style") == 0,
+                  "loss names are stable");
+            qwtxt_m5_ir_free(flat); flat = NULL;
+            flat = (uint8_t *)(uintptr_t)1u; flat_size = 99u; loss_count = 99u;
+            CHECK(qwtxt_m5_ir_to_plain(NULL, &ids, &flat, &flat_size, NULL, 0u, &loss_count) ==
+                      QWIR_E_INVALID_ARGUMENT && flat == NULL && flat_size == 0u && loss_count == 0u,
+                  "invalid flatten arguments clear output");
+        }
         CHECK(edited != NULL && qwir_binary_encode(ctx, edited, &bytes, &bytes_size) == QWIR_OK &&
                   qwir_binary_decode(decoder, bytes, bytes_size, &roundtrip) == QWIR_OK &&
                   qwir_snapshot_revision(roundtrip) == 3u &&

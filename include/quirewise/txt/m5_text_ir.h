@@ -63,6 +63,34 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_import(
     uint64_t replacements, uint64_t source_bytes, QwReport *report,
     QwirSnapshot **out_snapshot);
 
+typedef enum QwtxtM5LossKind {
+    QWTXT_M5_LOSS_HEADING = 1, QWTXT_M5_LOSS_LIST = 2,
+    QWTXT_M5_LOSS_QUOTE = 3, QWTXT_M5_LOSS_CODE = 4,
+    QWTXT_M5_LOSS_CAPTION = 5, QWTXT_M5_LOSS_FOOTNOTE = 6,
+    QWTXT_M5_LOSS_HR = 7, QWTXT_M5_LOSS_PAGE_BREAK = 8,
+    QWTXT_M5_LOSS_BOLD = 9, QWTXT_M5_LOSS_ITALIC = 10,
+    QWTXT_M5_LOSS_STRIKE = 11, QWTXT_M5_LOSS_INLINE_CODE = 12,
+    QWTXT_M5_LOSS_LINK = 13, QWTXT_M5_LOSS_OTHER_STYLE = 14,
+    QWTXT_M5_LOSS_KIND_COUNT = 15
+} QwtxtM5LossKind;
+
+typedef struct QwtxtM5Loss {
+    QwtxtM5LossKind kind;
+    uint64_t count;
+} QwtxtM5Loss;
+
+/* Writes visible run text as UTF-8 plain text in block/run order, one LF per
+ * nonempty block. It never invents Markdown markers. Every discarded heading,
+ * list, quote, code/other block role, inline style and hyperlink is counted in
+ * losses[0..min(capacity,count)-1] and *out_loss_count. A short capacity still
+ * returns the text and full loss count. Release text with qwtxt_m5_ir_free. */
+QWTXT_M5_IR_API const char *qwtxt_m5_loss_name(QwtxtM5LossKind kind);
+QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_to_plain(
+    const QwirSnapshot *snapshot, const QwtxtM5IrIds *ids,
+    uint8_t **out_text, size_t *out_size, QwtxtM5Loss *losses,
+    size_t loss_capacity, size_t *out_loss_count);
+QWTXT_M5_IR_API void qwtxt_m5_ir_free(void *data);
+
 #ifdef __cplusplus
 }
 #endif

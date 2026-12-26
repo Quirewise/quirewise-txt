@@ -5,6 +5,7 @@
 #include "quirewise/txt/txt.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const QwirPropertyDecl txt_document_props[] = {
@@ -213,5 +214,239 @@ done:
     if (opened) qw_source_close(&source);
     qw_document_free(document);
     if (owned_report != NULL) qw_report_destroy(owned_report);
+    return status;
+}
+
+typedef struct TxtBlockEntry {
+    QwirObjectId id;
+    int64_t order;
+    const char *kind;
+    size_t kind_size;
+} TxtBlockEntry;
+
+typedef struct TxtRunEntry {
+    QwirObjectId block;
+    int64_t order;
+    const uint8_t *text;
+    size_t text_size;
+    int64_t flags;
+    const uint8_t *href;
+    size_t href_size;
+} TxtRunEntry;
+
+static int txt_str(const QwirSnapshot *s, QwirObjectId object, const char *key,
+                   const uint8_t **data, size_t *size) {
+    QwirValue v;
+    if (qwir_snapshot_get_property(s, object, key, &v) != QWIR_OK ||
+        v.kind != QWIR_VALUE_STRING) return 0;
+    *data = v.as.string.data;
+    *size = v.as.string.size;
+    return 1;
+}
+
+static int txt_int(const QwirSnapshot *s, QwirObjectId object, const char *key,
+                   int64_t *out) {
+    QwirValue v;
+    if (qwir_snapshot_get_property(s, object, key, &v) != QWIR_OK ||
+        v.kind != QWIR_VALUE_INT) return 0;
+    *out = v.as.integer;
+    return 1;
+}
+
+static int txt_has_string(const char *data, size_t size, const char *text) {
+    size_t n = strlen(text);
+    return size == n && memcmp(data, text, n) == 0;
+}
+
+static int txt_loss_value(QwtxtM5LossKind kind) {
+    switch (kind) {
+        case QWTXT_M5_LOSS_HEADING: return 1;
+        case QWTXT_M5_LOSS_LIST: return 2;
+        case QWTXT_M5_LOSS_QUOTE: return 3;
+        case QWTXT_M5_LOSS_CODE: return 4;
+        case QWTXT_M5_LOSS_CAPTION: return 5;
+        case QWTXT_M5_LOSS_FOOTNOTE: return 6;
+        case QWTXT_M5_LOSS_HR: return 7;
+        case QWTXT_M5_LOSS_PAGE_BREAK: return 8;
+        case QWTXT_M5_LOSS_BOLD: return 9;
+        case QWTXT_M5_LOSS_ITALIC: return 10;
+        case QWTXT_M5_LOSS_STRIKE: return 11;
+        case QWTXT_M5_LOSS_INLINE_CODE: return 12;
+        case QWTXT_M5_LOSS_LINK: return 13;
+        case QWTXT_M5_LOSS_OTHER_STYLE: return 14;
+        default: return 0;
+    }
+}
+
+const char *qwtxt_m5_loss_name(QwtxtM5LossKind kind) {
+    switch (kind) {
+        case QWTXT_M5_LOSS_HEADING: return "heading";
+        case QWTXT_M5_LOSS_LIST: return "list";
+        case QWTXT_M5_LOSS_QUOTE: return "quote";
+        case QWTXT_M5_LOSS_CODE: return "code";
+        case QWTXT_M5_LOSS_CAPTION: return "caption";
+        case QWTXT_M5_LOSS_FOOTNOTE: return "footnote";
+        case QWTXT_M5_LOSS_HR: return "hr";
+        case QWTXT_M5_LOSS_PAGE_BREAK: return "page_break";
+        case QWTXT_M5_LOSS_BOLD: return "bold";
+        case QWTXT_M5_LOSS_ITALIC: return "italic";
+        case QWTXT_M5_LOSS_STRIKE: return "strikethrough";
+        case QWTXT_M5_LOSS_INLINE_CODE: return "inline_code";
+        case QWTXT_M5_LOSS_LINK: return "link";
+        case QWTXT_M5_LOSS_OTHER_STYLE: return "other_style";
+        default: return "unknown";
+    }
+}
+
+void qwtxt_m5_ir_free(void *data) {
+    free(data);
+}
+
+QwirStatus qwtxt_m5_ir_to_plain(const QwirSnapshot *snapshot,
+                                const QwtxtM5IrIds *ids, uint8_t **out_text,
+                                size_t *out_size, QwtxtM5Loss *losses,
+                                size_t loss_capacity, size_t *out_loss_count) {
+    QwirObjectId doc = QWIR_OBJECT_ID_NONE;
+    TxtBlockEntry *blocks = NULL;
+    TxtRunEntry *runs = NULL;
+    uint8_t *block_used = NULL, *run_used = NULL;
+    uint64_t loss_counts[QWIR_TXT_DIALECT_VERSION + 16u];
+    uint32_t i, total, block_count = 0u, run_count = 0u, docs = 0u;
+    size_t bi, ri, written = 0u, kind;
+    QwBuffer output;
+    QwirStatus status = QWIR_OK;
+    qw_buffer_init(&output);
+    if (out_text != NULL) *out_text = NULL;
+    if (out_size != NULL) *out_size = 0u;
+    if (out_loss_count != NULL) *out_loss_count = 0u;
+    if (snapshot == NULL || ids == NULL || out_text == NULL || out_size == NULL ||
+        out_loss_count == NULL || ids->document == QWIR_TYPE_ID_NONE ||
+        ids->block == QWIR_TYPE_ID_NONE || ids->run == QWIR_TYPE_ID_NONE ||
+        (losses == NULL && loss_capacity != 0u)) return QWIR_E_INVALID_ARGUMENT;
+    memset(loss_counts, 0, sizeof(loss_counts));
+    total = qwir_snapshot_object_count(snapshot);
+    for (i = 0u; i < total; ++i) {
+        QwirObjectInfo info;
+        if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK) continue;
+        if (info.type == ids->document) { doc = info.id; ++docs; }
+        else if (info.type == ids->block) ++block_count;
+        else if (info.type == ids->run) ++run_count;
+    }
+    if (docs != 1u || block_count > (uint32_t)INT32_MAX || run_count > (uint32_t)INT32_MAX)
+        return QWIR_E_CORRUPT;
+    blocks = (TxtBlockEntry *)calloc(block_count == 0u ? 1u : block_count, sizeof(*blocks));
+    runs = (TxtRunEntry *)calloc(run_count == 0u ? 1u : run_count, sizeof(*runs));
+    block_used = (uint8_t *)calloc(block_count == 0u ? 1u : block_count, 1u);
+    run_used = (uint8_t *)calloc(run_count == 0u ? 1u : run_count, 1u);
+    if (blocks == NULL || runs == NULL || block_used == NULL || run_used == NULL) {
+        status = QWIR_E_NOMEM; goto done;
+    }
+    bi = 0u; ri = 0u;
+    for (i = 0u; i < total; ++i) {
+        QwirObjectInfo info;
+        if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK) continue;
+        if (info.type == ids->block) {
+            QwirValue ref;
+            size_t k;
+            TxtBlockEntry *b = &blocks[bi++];
+            b->id = info.id;
+            if (qwir_snapshot_get_property(snapshot, info.id, "document", &ref) != QWIR_OK ||
+                ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->document ||
+                ref.as.object != doc || !txt_int(snapshot, info.id, "order", &b->order) ||
+                b->order < 0 || !txt_str(snapshot, info.id, "kind", (const uint8_t **)&b->kind, &b->kind_size)) {
+                status = QWIR_E_CORRUPT; goto done;
+            }
+            for (k = 0u; k < bi - 1u; ++k)
+                if (blocks[k].order == b->order) { status = QWIR_E_CORRUPT; goto done; }
+        } else if (info.type == ids->run) {
+            QwirValue ref;
+            TxtRunEntry *r = &runs[ri++];
+            if (qwir_snapshot_get_property(snapshot, info.id, "block", &ref) != QWIR_OK ||
+                ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->block ||
+                !txt_int(snapshot, info.id, "order", &r->order) || r->order < 0 ||
+                !txt_str(snapshot, info.id, "text", &r->text, &r->text_size) ||
+                !txt_int(snapshot, info.id, "flags", &r->flags) ||
+                !txt_str(snapshot, info.id, "href", &r->href, &r->href_size)) {
+                status = QWIR_E_CORRUPT; goto done;
+            }
+            r->block = ref.as.object;
+        }
+    }
+    for (bi = 0u; bi < block_count; ++bi) {
+        TxtRunEntry *ordered = (TxtRunEntry *)calloc(run_count == 0u ? 1u : run_count, sizeof(*ordered));
+        size_t out_runs = 0u, rpos, total_text = 0u;
+        uint64_t block_loss = 0u;
+        if (ordered == NULL) { status = QWIR_E_NOMEM; goto done; }
+        for (rpos = 0u; rpos < block_count; ++rpos) {
+            if (!block_used[rpos] && blocks[rpos].order == (int64_t)bi) { block_used[rpos] = 1u; break; }
+        }
+        if (rpos == block_count) { free(ordered); status = QWIR_E_CORRUPT; goto done; }
+        if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "heading")) block_loss = QWTXT_M5_LOSS_HEADING;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "list")) block_loss = QWTXT_M5_LOSS_LIST;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "quote")) block_loss = QWTXT_M5_LOSS_QUOTE;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "code")) block_loss = QWTXT_M5_LOSS_CODE;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "caption")) block_loss = QWTXT_M5_LOSS_CAPTION;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "footnote")) block_loss = QWTXT_M5_LOSS_FOOTNOTE;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "hr")) block_loss = QWTXT_M5_LOSS_HR;
+        else if (txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "page_break")) block_loss = QWTXT_M5_LOSS_PAGE_BREAK;
+        else if (!txt_has_string(blocks[rpos].kind, blocks[rpos].kind_size, "paragraph")) {
+            free(ordered); status = QWIR_E_UNSUPPORTED; goto done;
+        }
+        if (block_loss != 0u) ++loss_counts[txt_loss_value((QwtxtM5LossKind)block_loss)];
+        for (ri = 0u; ri < run_count; ++ri) {
+            if (runs[ri].block != blocks[rpos].id) continue;
+            ++out_runs;
+        }
+        {
+            size_t got = 0u;
+            for (int64_t expected = 0; expected < (int64_t)out_runs; ++expected) {
+                size_t found = run_count;
+                for (ri = 0u; ri < run_count; ++ri) {
+                    if (!run_used[ri] && runs[ri].block == blocks[rpos].id && runs[ri].order == expected) {
+                        found = ri; break;
+                    }
+                }
+                if (found == run_count) { free(ordered); status = QWIR_E_CORRUPT; goto done; }
+                run_used[found] = 1u; ordered[got++] = runs[found];
+            }
+        }
+        for (ri = 0u; ri < out_runs; ++ri) {
+            const TxtRunEntry *r = &ordered[ri];
+            uint32_t flags = (uint32_t)r->flags;
+            if (r->text_size != 0u) {
+                total_text += r->text_size;
+                if (qw_buffer_append(&output, r->text, r->text_size) != QW_STATUS_OK) {
+                    free(ordered); status = QWIR_E_NOMEM; goto done;
+                }
+            }
+            if (flags & 1u) ++loss_counts[QWTXT_M5_LOSS_BOLD];
+            if (flags & 2u) ++loss_counts[QWTXT_M5_LOSS_ITALIC];
+            if (flags & 8u) ++loss_counts[QWTXT_M5_LOSS_STRIKE];
+            if (flags & 128u) ++loss_counts[QWTXT_M5_LOSS_INLINE_CODE];
+            if (flags & ~(uint32_t)255u) ++loss_counts[QWTXT_M5_LOSS_OTHER_STYLE];
+            else if (flags & (4u | 16u | 32u | 64u)) ++loss_counts[QWTXT_M5_LOSS_OTHER_STYLE];
+            if (r->href_size != 0u) ++loss_counts[QWTXT_M5_LOSS_LINK];
+        }
+        free(ordered);
+        if (total_text != 0u) {
+            if (qw_buffer_append_byte(&output, (uint8_t)'\n') != QW_STATUS_OK) { status = QWIR_E_NOMEM; goto done; }
+        }
+    }
+    for (kind = 1u; kind <= (size_t)QWTXT_M5_LOSS_OTHER_STYLE; ++kind) {
+        if (loss_counts[kind] == 0u) continue;
+        if (written < loss_capacity) {
+            losses[written].kind = (QwtxtM5LossKind)kind;
+            losses[written].count = loss_counts[kind];
+        }
+        ++written;
+    }
+    *out_loss_count = written;
+    *out_text = output.data;
+    *out_size = output.size;
+    qw_buffer_init(&output);
+
+done:
+    free(blocks); free(runs); free(block_used); free(run_used);
+    qw_buffer_free(&output);
     return status;
 }
