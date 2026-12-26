@@ -104,6 +104,24 @@ static const char *txt_block_kind(QwBlockKind kind) {
     }
 }
 
+static QwirStatus txt_project(QwirContext *context, const QwtxtM5IrIds *ids,
+                              const QwFlowView *flow, const char *encoding,
+                              uint64_t replacements, uint64_t source_bytes,
+                              QwirSnapshot **out_snapshot);
+
+QwirStatus qwtxt_m5_ir_from_document(QwirContext *context, const QwtxtM5IrIds *ids,
+                                     const QwDocument *document, QwirSnapshot **out_snapshot) {
+    const QwSourceInfo *source;
+    const QwFlowView *flow;
+    if (out_snapshot) *out_snapshot = NULL;
+    if (!out_snapshot || !document || !context || !ids || !ids->document ||
+        !ids->block || !ids->run) return QWIR_E_INVALID_ARGUMENT;
+    flow = qw_document_flow(document);
+    source = qw_document_source(document);
+    if (!flow || !source) return QWIR_E_UNSUPPORTED;
+    return txt_project(context, ids, flow, "UTF-8", 0, source->size, out_snapshot);
+}
+
 QwirStatus qwtxt_m5_ir_import(QwirContext *context, const QwtxtM5IrIds *ids,
                               const uint8_t *utf8, size_t size,
                               QwtxtM5Flavor flavor, const char *encoding,
@@ -116,13 +134,8 @@ QwirStatus qwtxt_m5_ir_import(QwirContext *context, const QwtxtM5IrIds *ids,
     QwFlowView empty_flow;
     QwReport *owned_report = NULL;
     const QwFlowView *flow;
-    QwirTransaction *txn = NULL;
-    QwirSnapshot *base = NULL;
-    QwirObjectId document_object = QWIR_OBJECT_ID_NONE;
     QwirStatus status;
     QwStatus read_status;
-    size_t section_index, block_index;
-    uint64_t block_order = 0u, run_order = 0u;
     int opened = 0;
     if (out_snapshot != NULL) *out_snapshot = NULL;
     if (out_snapshot == NULL || context == NULL || ids == NULL ||
@@ -157,6 +170,25 @@ QwirStatus qwtxt_m5_ir_import(QwirContext *context, const QwtxtM5IrIds *ids,
         flow = qw_document_flow(document);
         if (flow == NULL) { status = QWIR_E_CORRUPT; goto done; }
     }
+    status = txt_project(context, ids, flow, encoding, replacements, source_bytes, out_snapshot);
+done:
+    if (opened) qw_source_close(&source);
+    qw_document_free(document);
+    if (owned_report != NULL) qw_report_destroy(owned_report);
+    return status;
+}
+
+static QwirStatus txt_project(QwirContext *context, const QwtxtM5IrIds *ids,
+                              const QwFlowView *flow, const char *encoding,
+                              uint64_t replacements, uint64_t source_bytes,
+                              QwirSnapshot **out_snapshot) {
+    QwirTransaction *txn = NULL;
+    QwirSnapshot *base = NULL;
+    QwirObjectId document_object = QWIR_OBJECT_ID_NONE;
+    size_t section_index, block_index;
+    uint64_t block_order = 0u, run_order = 0u;
+    QwirStatus status;
+    if (source_bytes > INT64_MAX || replacements > INT64_MAX) return QWIR_E_OVERFLOW;
     status = qwir_snapshot_create(context, &base);
     if (status != QWIR_OK) goto done;
     status = qwir_txn_begin(context, base, &txn);
@@ -211,9 +243,6 @@ QwirStatus qwtxt_m5_ir_import(QwirContext *context, const QwtxtM5IrIds *ids,
 done:
     if (txn != NULL) qwir_txn_release(txn);
     qwir_snapshot_release(base);
-    if (opened) qw_source_close(&source);
-    qw_document_free(document);
-    if (owned_report != NULL) qw_report_destroy(owned_report);
     return status;
 }
 

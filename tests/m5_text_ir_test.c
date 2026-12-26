@@ -150,6 +150,37 @@ static void check_unicode_wrap(QwirContext *ctx, const QwtxtM5IrIds *ids) {
     qwir_snapshot_release(snap);
 }
 
+static void check_document_projection(QwirContext *ctx, const QwtxtM5IrIds *ids) {
+    QwError error = {0};
+    QwDocumentBuilder *builder = qw_document_builder_create(&error);
+    QwDocument *document;
+    QwSection *section;
+    QwBlock *block;
+    QwRun *run;
+    QwirSnapshot *snap = (QwirSnapshot *)(uintptr_t)1;
+    CHECK(qwtxt_m5_ir_from_document(ctx, ids, NULL, &snap) == QWIR_E_INVALID_ARGUMENT && !snap,
+          "absent document clears the output");
+    CHECK(qwtxt_m5_ir_import(ctx, ids, NULL, 0, QWTXT_M5_FLAVOR_PLAIN, "UTF-8",
+                           0, UINT64_MAX, NULL, &snap) == QWIR_E_OVERFLOW && !snap,
+          "source length must fit an IR integer");
+    if (!builder || qw_document_builder_set_source(builder, "md", 16, NULL) != QW_STATUS_OK ||
+        !(section = qw_builder_add_flow_section(builder)) ||
+        !(block = qw_flow_section_add_block(section, QW_BLOCK_PARAGRAPH)) ||
+        !(run = qw_block_add_run(block))) {
+        CHECK(0, "build a Core Flow document");
+        if (builder) qw_document_builder_destroy(builder);
+        return;
+    }
+    run->text = qw_arena_strdup(qw_document_builder_arena(builder), "**literal**");
+    document = qw_document_builder_finish(builder, &error);
+    CHECK(document && qwtxt_m5_ir_from_document(ctx, ids, document, &snap) == QWIR_OK && snap,
+          "project the parsed Flow view");
+    qw_document_free(document);
+    CHECK(snap && find_string(snap, ids->run, "text", "**literal**") != QWIR_OBJECT_ID_NONE &&
+          !has_style(snap, ids->run, QW_STYLE_BOLD), "no Markdown reparse or borrowed run data");
+    qwir_snapshot_release(snap);
+}
+
 int main(void) {
     QwirContext *ctx = NULL, *decoder = NULL;
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
@@ -176,6 +207,7 @@ int main(void) {
           "optional TXT QWIR dialect registers three object types");
     CHECK(qwtxt_m5_ir_register_dialect(ctx, &dids) == QWIR_E_DUPLICATE, "registration is not idempotent");
     check_unicode_wrap(ctx, &ids);
+    check_document_projection(ctx, &ids);
     plain = load("m5_plain.txt", &plain_size);
     markdown = load("m5_markdown.md", &markdown_size);
     CHECK(plain != NULL && markdown != NULL && plain_size > 3u, "frozen fixtures load");

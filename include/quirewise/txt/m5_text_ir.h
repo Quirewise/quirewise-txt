@@ -47,10 +47,18 @@ typedef enum QwtxtM5Flavor {
 } QwtxtM5Flavor;
 
 typedef struct QwReport QwReport;
+typedef struct QwDocument QwDocument;
 
 /* Defines Document, Block and Run custom types. */
 QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_register_dialect(
     QwirContext *context, QwtxtM5IrIds *out_ids);
+
+/* Project the Flow view of an immutable Core document without re-reading
+ * Markdown. The caller retains the v1 envelope, section boundaries, source
+ * metadata and any fields outside this dialect. The snapshot owns its data. */
+QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_from_document(
+    QwirContext *context, const QwtxtM5IrIds *ids, const QwDocument *document,
+    QwirSnapshot **out_snapshot);
 
 /* Reads already-decoded UTF-8 through the locked TXT/Markdown provider and
  * stores Flow structure in a new revision-2 QWIR snapshot. `encoding` is
