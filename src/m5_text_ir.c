@@ -239,7 +239,7 @@ static int txt_str(const QwirSnapshot *s, QwirObjectId object, const char *key,
     QwirValue v;
     if (qwir_snapshot_get_property(s, object, key, &v) != QWIR_OK ||
         v.kind != QWIR_VALUE_STRING) return 0;
-    *data = v.as.string.data;
+    *data = (const uint8_t *)v.as.string.data;
     *size = v.as.string.size;
     return 1;
 }

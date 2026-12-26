@@ -129,10 +129,12 @@ through the existing TXT/Markdown readers and stores Document/Block/Run
 structure in an opt-in `org.quirewise.txt` QWIR dialect. Nested lists,
 ordered markers, inline style bits, links and source encoding metadata
 survive QWB save/reopen and single-run transactional edits. It does not
-replace the Txt provider or perform layout/pagination. `qwtxt_m5_ir_to_plain`
+replace the Txt provider. `qwtxt_m5_ir_to_plain`
 writes visible run text one LF per nonempty block and returns an explicit
 counter inventory for discarded heading/list/quote/code/other block roles,
-inline styles and links.
+inline styles and links. `qwtxt_m5_reflow_ir` calls the standalone Layout
+library with caller-measured tokens for greedy dual-width wrapping, fixed-
+leading pagination, hanging first-line list markers and source run/byte spans.
 
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the

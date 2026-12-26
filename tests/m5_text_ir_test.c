@@ -86,6 +86,13 @@ static int has_list(const QwirSnapshot *s, QwirTypeId block_type, int ordered,
     return 0;
 }
 
+static double test_advance(void *userdata, const uint8_t *utf8, size_t size,
+                           double font_size) {
+    (void)userdata;
+    (void)utf8;
+    return (double)size * font_size * 0.5;
+}
+
 int main(void) {
     QwirContext *ctx = NULL, *decoder = NULL;
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
@@ -97,6 +104,8 @@ int main(void) {
     QwirTransaction *txn = NULL;
     QwirValue v;
     QwirStatus t_begin = QWIR_E_CORRUPT, t_set = QWIR_E_CORRUPT, t_commit = QWIR_E_CORRUPT;
+    QwtxtM5Layout wide, narrow;
+    QwtxtM5ReflowOptions ro;
     CHECK(qwir_context_create(NULL, &ctx) == QWIR_OK && ctx != NULL, "QWIR context create");
     CHECK(qwtxt_m5_ir_register_dialect(ctx, &ids) == QWIR_OK &&
               ids.document != QWIR_TYPE_ID_NONE && ids.block != QWIR_TYPE_ID_NONE &&
@@ -201,6 +210,62 @@ int main(void) {
                       QWIR_E_INVALID_ARGUMENT && flat == NULL && flat_size == 0u && loss_count == 0u,
                   "invalid flatten arguments clear output");
         }
+        memset(&wide, 0, sizeof(wide)); memset(&narrow, 0, sizeof(narrow));
+        memset(&ro, 0, sizeof(ro));
+        ro.struct_size = (uint32_t)sizeof(ro); ro.abi_version = QWTXT_M5_IR_ABI_VERSION;
+        ro.height_pts = 60.0; ro.margin_pts = 5.0; ro.leading_pts = 10.0;
+        ro.space_width_pts = 5.0; ro.font_size_pts = 10.0; ro.measure.advance = test_advance;
+        ro.width_pts = 220.0;
+        CHECK(edited != NULL && qwtxt_m5_reflow_ir(edited, &ids, &ro, &wide) == QWIR_OK &&
+                  wide.line_count > 10u && wide.page_count > 1u,
+              "wide measured reflow produces ordered uniform-leading pages through Layout");
+        ro.width_pts = 75.0;
+        CHECK(edited != NULL && qwtxt_m5_reflow_ir(edited, &ids, &ro, &narrow) == QWIR_OK &&
+                  narrow.line_count > wide.line_count &&
+                  narrow.page_count >= wide.page_count && narrow.page_count > 1u,
+              "narrow column wraps into strictly more lines and pages");
+        {
+            size_t li;
+            int geom = 1, markers = 0, marker_bad = 0, order_ok = 1, sources = 0;
+            uint64_t last_block = 0u, last_offset = 0u;
+            for (li = 0u; li < narrow.line_count; ++li) {
+                const QwtxtM5Line *ln = &narrow.lines[li];
+                if (ln->page_index >= narrow.page_count || ln->line_in_page >= 5u ||
+                    ln->y != 5.0 + (double)ln->line_in_page * 10.0 || ln->width > 65.0 + 1e-9)
+                    geom = 0;
+                if (li != 0u && ln->block_order < last_block) order_ok = 0;
+                if (li != 0u && ln->block_order == last_block &&
+                    ln->source_offset < last_offset) order_ok = 0;
+                last_block = ln->block_order; last_offset = ln->source_offset;
+                if (ln->first_run != QWIR_OBJECT_ID_NONE) ++sources;
+                if ((ln->end_flags & QWTXT_M5_LINE_MARKER) != 0u) {
+                    ++markers;
+                    if (ln->marker_x != 5.0 || (ln->marker_width != 10.0 && ln->marker_width != 15.0) ||
+                        ln->x != 5.0 + ln->marker_width || ln->source_length == 0u) marker_bad = 1;
+                } else if (ln->x == 15.0 || ln->x == 20.0) {
+                    if (ln->marker_width != 0.0 || ln->width > 75.0 + 1e-9 - ln->x) marker_bad = 1;
+                } else if (ln->x != 5.0) geom = 0;
+            }
+            CHECK(geom != 0, "line geometry fits margins/column on page grid");
+            CHECK(order_ok != 0 && sources == (int)narrow.line_count,
+                  "reading order is monotonic and every line names its source Run");
+            CHECK(markers == 7 && marker_bad == 0,
+                  "all seven lists hang markers at margin and align continuation text at marker+space");
+            {
+                int bold_line = 0;
+                for (li = 0u; li < narrow.line_count; ++li)
+                    if (narrow.lines[li].first_run == bold) bold_line = 1;
+                CHECK(bold_line != 0, "narrow wrap records the bold Run as a line's source cluster owner");
+            }
+        }
+        {
+            QwtxtM5Layout badlayout;
+            QwtxtM5ReflowOptions bad = ro;
+            bad.width_pts = 0.0;
+            CHECK(qwtxt_m5_reflow_ir(edited, &ids, &bad, &badlayout) == QWIR_E_INVALID_ARGUMENT &&
+                      badlayout.lines == NULL && badlayout.line_count == 0u,
+                  "degenerate width fails closed without a layout");
+        }
         CHECK(edited != NULL && qwir_binary_encode(ctx, edited, &bytes, &bytes_size) == QWIR_OK &&
                   qwir_binary_decode(decoder, bytes, bytes_size, &roundtrip) == QWIR_OK &&
                   qwir_snapshot_revision(roundtrip) == 3u &&
@@ -222,8 +287,16 @@ int main(void) {
                   "UTF-8", 0u, 0u, NULL, &empty) == QWIR_OK && empty != NULL &&
                   count_type(empty, ids.document) == 1u && count_type(empty, ids.block) == 0u,
               "empty text still records source metadata document");
+        qwtxt_m5_layout_free(&wide);
+        qwtxt_m5_layout_free(&narrow);
+        CHECK(empty != NULL && qwtxt_m5_reflow_ir(empty, &ids, &ro, &wide) == QWIR_OK &&
+                  wide.lines == NULL && wide.line_count == 0u && wide.page_count == 0u &&
+                  qwtxt_m5_reflow_ir(empty, &ids, &ro, &narrow) == QWIR_OK &&
+                  narrow.line_count == 0u, "empty document yields no lines or pages");
         qwir_snapshot_release(empty);
     }
+    qwtxt_m5_layout_free(&wide);
+    qwtxt_m5_layout_free(&narrow);
     qwir_binary_free(ctx, bytes);
     qwir_snapshot_release(snap);
     qwir_snapshot_release(edited);

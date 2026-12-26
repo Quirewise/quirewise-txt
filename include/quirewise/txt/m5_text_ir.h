@@ -91,6 +91,66 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_to_plain(
     size_t loss_capacity, size_t *out_loss_count);
 QWTXT_M5_IR_API void qwtxt_m5_ir_free(void *data);
 
+/* Deterministic, caller-measured reflow of structured TXT QWIR through the
+ * standalone Layout library. The callback returns a finite advance >=0 in
+ * points for one UTF-8 word/token; space width and leading are explicit.
+ * Widths below the margins or invalid metrics fail without a layout. Lines
+ * are in reading order. List text is hanging-indented: on its first line the
+ * marker occupies [marker_x, marker_x+marker_width] and text starts at x;
+ * continuation lines keep x without a marker. source_offset/source_length
+ * are byte ranges in the block's concatenated visible run text and
+ * first_run names the run owning source_offset. */
+typedef struct QwtxtM5Measure {
+    void *userdata;
+    double (*advance)(void *userdata, const uint8_t *utf8, size_t size,
+                      double font_size);
+} QwtxtM5Measure;
+
+typedef struct QwtxtM5ReflowOptions {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    double width_pts;
+    double height_pts;
+    double margin_pts;
+    double leading_pts;
+    double space_width_pts;
+    double font_size_pts;
+    QwtxtM5Measure measure;
+} QwtxtM5ReflowOptions;
+
+enum {
+    QWTXT_M5_LINE_END_INPUT = 0,
+    QWTXT_M5_LINE_END_SOFT = 1,
+    QWTXT_M5_LINE_END_HARD = 2,
+    QWTXT_M5_LINE_MARKER = 4u
+};
+
+typedef struct QwtxtM5Line {
+    QwirObjectId block;
+    QwirObjectId first_run;
+    uint64_t block_order;
+    uint64_t source_offset;
+    uint64_t source_length;
+    uint64_t item_first;
+    uint64_t item_count;
+    uint32_t page_index;
+    uint32_t line_in_page;
+    uint32_t end_flags;
+    double x, y, width, leading;
+    double marker_x, marker_width;
+} QwtxtM5Line;
+
+typedef struct QwtxtM5Layout {
+    QwtxtM5Line *lines;
+    size_t line_count;
+    size_t page_count;
+} QwtxtM5Layout;
+
+QWTXT_M5_IR_API QwirStatus qwtxt_m5_reflow_ir(
+    const QwirSnapshot *snapshot, const QwtxtM5IrIds *ids,
+    const QwtxtM5ReflowOptions *options, QwtxtM5Layout *out_layout);
+QWTXT_M5_IR_API void qwtxt_m5_layout_free(QwtxtM5Layout *layout);
+
 #ifdef __cplusplus
 }
 #endif
