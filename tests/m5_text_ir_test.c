@@ -98,7 +98,9 @@ int main(void) {
     QwtxtM5IrIds ids = QWTXT_M5_IR_IDS_INIT, dids = QWTXT_M5_IR_IDS_INIT;
     QwirSnapshot *snap = NULL, *empty = NULL, *roundtrip = NULL, *edited = NULL;
     uint8_t *plain, *markdown, *bytes = NULL, *flat = NULL;
+    uint8_t *rebuilt = NULL;
     size_t plain_size = 0u, markdown_size = 0u, bytes_size = 0u, flat_size = 0u, loss_count = 0u;
+    size_t rebuilt_size = 0u;
     QwtxtM5Loss loss[4];
     QwirObjectId bold;
     QwirTransaction *txn = NULL;
@@ -266,6 +268,32 @@ int main(void) {
                       badlayout.lines == NULL && badlayout.line_count == 0u,
                   "degenerate width fails closed without a layout");
         }
+        {
+            static const char expected_md[] =
+                "# Heading One\n\n## Heading Two\n\n"
+                "Paragraph **strong** and *italic* with ~~strike~~ and `code` plus [link](https://example.test/a). "
+                "Soft line continues here.\nHard break here.\n\n"
+                "- root one\n  - nested two\n    - nested three\n- root again\n"
+                "  1. ordered child\n1. first\n2. second\n\n> quote **emphasis**\n\n";
+            QwirSnapshot *again = NULL;
+            CHECK(edited != NULL && qwtxt_m5_ir_to_markdown(edited, &ids, &rebuilt, &rebuilt_size) ==
+                      QWIR_OK && rebuilt_size == sizeof(expected_md) - 1u &&
+                      memcmp(rebuilt, expected_md, rebuilt_size) == 0,
+                  "edited QWIR reconstructs canonical Markdown with headings, nested markers and inline styles");
+            CHECK(edited != NULL && rebuilt != NULL &&
+                      qwtxt_m5_ir_import(ctx, &ids, rebuilt, rebuilt_size,
+                          QWTXT_M5_FLAVOR_MARKDOWN, "UTF-8", 0u, rebuilt_size, NULL, &again) ==
+                      QWIR_OK && again != NULL &&
+                      count_type(again, ids.block) == 11u && count_type(again, ids.run) == 22u &&
+                      find_string(again, ids.run, "text", "strong") != QWIR_OBJECT_ID_NONE &&
+                      find_string(again, ids.run, "href", "https://example.test/a") != QWIR_OBJECT_ID_NONE &&
+                      has_style(again, ids.run, QW_STYLE_BOLD) &&
+                      has_list(again, ids.block, 1, 2, 1, "1.") &&
+                      has_list(again, ids.block, 1, 1, 2, "2."),
+                  "reconstructed Markdown re-imports with equivalent structured blocks, runs, styles and links");
+            qwir_snapshot_release(again);
+            qwtxt_m5_ir_free(rebuilt); rebuilt = NULL;
+        }
         CHECK(edited != NULL && qwir_binary_encode(ctx, edited, &bytes, &bytes_size) == QWIR_OK &&
                   qwir_binary_decode(decoder, bytes, bytes_size, &roundtrip) == QWIR_OK &&
                   qwir_snapshot_revision(roundtrip) == 3u &&
@@ -297,6 +325,7 @@ int main(void) {
     }
     qwtxt_m5_layout_free(&wide);
     qwtxt_m5_layout_free(&narrow);
+    qwtxt_m5_ir_free(rebuilt);
     qwir_binary_free(ctx, bytes);
     qwir_snapshot_release(snap);
     qwir_snapshot_release(edited);

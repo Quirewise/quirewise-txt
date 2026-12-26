@@ -91,6 +91,16 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_to_plain(
     size_t loss_capacity, size_t *out_loss_count);
 QWTXT_M5_IR_API void qwtxt_m5_ir_free(void *data);
 
+/* Reconstructs canonical Markdown from the structured dialect: ATX headings,
+ * paragraphs, indented nested unordered/ordered list blocks with retained
+ * markers/ordinals, blockquotes, fenced code and inline bold/italic/strike/
+ * code/link wrappers. It adds no prose; re-import is the semantic round-trip
+ * check. Caller frees output with qwtxt_m5_ir_free. Unsupported block kinds
+ * fail without partial output. */
+QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_to_markdown(
+    const QwirSnapshot *snapshot, const QwtxtM5IrIds *ids,
+    uint8_t **out_text, size_t *out_size);
+
 /* Deterministic, caller-measured reflow of structured TXT QWIR through the
  * standalone Layout library. The callback returns a finite advance >=0 in
  * points for one UTF-8 word/token; space width and leading are explicit.

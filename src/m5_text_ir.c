@@ -450,3 +450,177 @@ done:
     qw_buffer_free(&output);
     return status;
 }
+
+static QwirStatus md_bytes(QwBuffer *b, const void *data, size_t size) {
+    return size == 0u || qw_buffer_append(b, data, size) == QW_STATUS_OK
+               ? QWIR_OK : QWIR_E_NOMEM;
+}
+
+static QwirStatus md_text(QwBuffer *b, const char *text) {
+    return md_bytes(b, text, strlen(text));
+}
+
+static QwirStatus md_byte(QwBuffer *b, uint8_t byte) {
+    return qw_buffer_append_byte(b, byte) == QW_STATUS_OK ? QWIR_OK : QWIR_E_NOMEM;
+}
+
+static QwirStatus md_inline(QwBuffer *b, const TxtRunEntry *r) {
+    uint32_t flags = (uint32_t)r->flags;
+    QwirStatus status = QWIR_OK;
+    int link = r->href_size != 0u;
+    int bold = (flags & 1u) != 0u, italic = (flags & 2u) != 0u;
+    int strike = (flags & 8u) != 0u, code = (flags & 128u) != 0u;
+    if (link) status = md_byte(b, '[');
+    if (status == QWIR_OK && bold) status = md_text(b, "**");
+    if (status == QWIR_OK && italic) status = md_byte(b, '*');
+    if (status == QWIR_OK && strike) status = md_text(b, "~~");
+    if (status == QWIR_OK && code) status = md_byte(b, '`');
+    if (status == QWIR_OK && r->text != NULL) status = md_bytes(b, r->text, r->text_size);
+    if (status == QWIR_OK && code) status = md_byte(b, '`');
+    if (status == QWIR_OK && strike) status = md_text(b, "~~");
+    if (status == QWIR_OK && italic) status = md_byte(b, '*');
+    if (status == QWIR_OK && bold) status = md_text(b, "**");
+    if (status == QWIR_OK && link) status = md_byte(b, ']');
+    if (status == QWIR_OK && link) status = md_byte(b, '(');
+    if (status == QWIR_OK && link) status = md_bytes(b, r->href, r->href_size);
+    if (status == QWIR_OK && link) status = md_byte(b, ')');
+    return status;
+}
+
+QwirStatus qwtxt_m5_ir_to_markdown(const QwirSnapshot *snapshot,
+                                   const QwtxtM5IrIds *ids, uint8_t **out_text,
+                                   size_t *out_size) {
+    TxtBlockEntry *blocks = NULL;
+    TxtRunEntry *runs = NULL;
+    uint8_t *used = NULL;
+    QwBuffer out;
+    uint32_t i, total, bc = 0u, rc = 0u;
+    size_t bi, ri, previous_was_list = 0u, blocks_done = 0u;
+    QwirStatus status = QWIR_OK;
+    qw_buffer_init(&out);
+    if (out_text != NULL) *out_text = NULL;
+    if (out_size != NULL) *out_size = 0u;
+    if (snapshot == NULL || ids == NULL || out_text == NULL || out_size == NULL ||
+        ids->document == QWIR_TYPE_ID_NONE || ids->block == QWIR_TYPE_ID_NONE ||
+        ids->run == QWIR_TYPE_ID_NONE) {
+        qw_buffer_free(&out);
+        return QWIR_E_INVALID_ARGUMENT;
+    }
+    total = qwir_snapshot_object_count(snapshot);
+    for (i = 0u; i < total; ++i) {
+        QwirObjectInfo info;
+        if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK) continue;
+        if (info.type == ids->block) ++bc;
+        else if (info.type == ids->run) ++rc;
+    }
+    blocks = (TxtBlockEntry *)calloc(bc == 0u ? 1u : bc, sizeof(*blocks));
+    runs = (TxtRunEntry *)calloc(rc == 0u ? 1u : rc, sizeof(*runs));
+    used = (uint8_t *)calloc(bc == 0u ? 1u : bc, 1u);
+    if (blocks == NULL || runs == NULL || used == NULL) { status = QWIR_E_NOMEM; goto done; }
+    bi = 0u; ri = 0u;
+    for (i = 0u; i < total; ++i) {
+        QwirObjectInfo info;
+        QwirValue ref;
+        if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK) continue;
+        if (info.type == ids->block) {
+            TxtBlockEntry *b = &blocks[bi++];
+            b->id = info.id;
+            if (qwir_snapshot_get_property(snapshot, info.id, "document", &ref) != QWIR_OK ||
+                ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->document ||
+                !txt_int(snapshot, info.id, "order", &b->order) || b->order < 0 ||
+                !txt_str(snapshot, info.id, "kind", (const uint8_t **)&b->kind, &b->kind_size)) {
+                status = QWIR_E_CORRUPT; goto done;
+            }
+        } else if (info.type == ids->run) {
+            TxtRunEntry *r = &runs[ri++];
+            if (qwir_snapshot_get_property(snapshot, info.id, "block", &ref) != QWIR_OK ||
+                ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->block ||
+                !txt_int(snapshot, info.id, "order", &r->order) || r->order < 0 ||
+                !txt_str(snapshot, info.id, "text", &r->text, &r->text_size) ||
+                !txt_int(snapshot, info.id, "flags", &r->flags) ||
+                !txt_str(snapshot, info.id, "href", &r->href, &r->href_size)) {
+                status = QWIR_E_CORRUPT; goto done;
+            }
+            r->block = ref.as.object;
+        }
+    }
+    for (bi = 0u; bi < bc; ++bi) {
+        size_t pos = bc, rpos, nrun = 0u, k;
+        const TxtBlockEntry *b;
+        uint8_t *rused;
+        int is_list, is_para, is_head, is_quote, is_code, is_other;
+        const uint8_t *aux; size_t aux_size;
+        int64_t level = 1;
+        for (pos = 0u; pos < bc; ++pos)
+            if (!used[pos] && blocks[pos].order == (int64_t)blocks_done) {
+                b = &blocks[pos]; used[pos] = 1u; break;
+            }
+        if (pos == bc) { status = QWIR_E_CORRUPT; goto done; }
+        is_list = txt_has_string(b->kind, b->kind_size, "list");
+        is_para = txt_has_string(b->kind, b->kind_size, "paragraph");
+        is_head = txt_has_string(b->kind, b->kind_size, "heading");
+        is_quote = txt_has_string(b->kind, b->kind_size, "quote");
+        is_code = txt_has_string(b->kind, b->kind_size, "code");
+        is_other = !(is_list || is_para || is_head || is_quote || is_code);
+        if (is_other) { status = QWIR_E_UNSUPPORTED; goto done; }
+        for (rpos = 0u; rpos < rc; ++rpos) if (runs[rpos].block == b->id) ++nrun;
+        rused = (uint8_t *)calloc(rc == 0u ? 1u : rc, 1u);
+        if (rused == NULL) { status = QWIR_E_NOMEM; goto done; }
+        if (previous_was_list && !is_list && out.size != 0u &&
+            md_byte(&out, '\n') != QWIR_OK) { free(rused); status = QWIR_E_NOMEM; goto done; }
+        if (is_head) {
+            if (!txt_int(snapshot, b->id, "level", &level) || level < 1 || level > 6 ||
+                md_bytes(&out, "######", (size_t)level) != QWIR_OK ||
+                md_byte(&out, ' ') != QWIR_OK) { free(rused); status = QWIR_E_CORRUPT; goto done; }
+        } else if (is_list) {
+            size_t spaces;
+            if (!txt_int(snapshot, b->id, "level", &level) || level < 1 || level > 64) {
+                free(rused); status = QWIR_E_CORRUPT; goto done;
+            }
+            for (spaces = 0u; spaces < (size_t)(level - 1) * 2u; ++spaces)
+                if (md_byte(&out, ' ') != QWIR_OK) { free(rused); status = QWIR_E_NOMEM; goto done; }
+            if (!txt_str(snapshot, b->id, "marker", &aux, &aux_size) || aux_size == 0u) {
+                free(rused); status = QWIR_E_CORRUPT; goto done;
+            }
+            if (md_bytes(&out, aux, aux_size) != QWIR_OK || md_byte(&out, ' ') != QWIR_OK) {
+                free(rused); status = QWIR_E_NOMEM; goto done;
+            }
+        } else if (is_quote) {
+            if (md_text(&out, "> ") != QWIR_OK) { free(rused); status = QWIR_E_NOMEM; goto done; }
+        } else if (is_code) {
+            if (!txt_str(snapshot, b->id, "language", &aux, &aux_size)) {
+                free(rused); status = QWIR_E_CORRUPT; goto done;
+            }
+            if (md_text(&out, "```") != QWIR_OK || md_bytes(&out, aux, aux_size) != QWIR_OK ||
+                md_byte(&out, '\n') != QWIR_OK) { free(rused); status = QWIR_E_NOMEM; goto done; }
+        }
+        for (k = 0u; k < nrun; ++k) {
+            size_t found = rc;
+            for (rpos = 0u; rpos < rc; ++rpos)
+                if (!rused[rpos] && runs[rpos].block == b->id && runs[rpos].order == (int64_t)k) {
+                    found = rpos; break;
+                }
+            if (found == rc) { free(rused); status = QWIR_E_CORRUPT; goto done; }
+            rused[found] = 1u;
+            if (is_code) status = md_bytes(&out, runs[found].text, runs[found].text_size);
+            else status = md_inline(&out, &runs[found]);
+            if (status != QWIR_OK) { free(rused); goto done; }
+        }
+        free(rused);
+        if (is_list) {
+            if (md_byte(&out, '\n') != QWIR_OK) { status = QWIR_E_NOMEM; goto done; }
+        } else if (is_code) {
+            if (md_text(&out, "\n```\n\n") != QWIR_OK) { status = QWIR_E_NOMEM; goto done; }
+        } else {
+            if (md_text(&out, "\n\n") != QWIR_OK) { status = QWIR_E_NOMEM; goto done; }
+        }
+        previous_was_list = is_list ? 1u : 0u;
+        ++blocks_done;
+    }
+    *out_text = out.data; *out_size = out.size;
+    qw_buffer_init(&out);
+done:
+    free(blocks); free(runs); free(used);
+    qw_buffer_free(&out);
+    return status;
+}

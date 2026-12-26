@@ -135,6 +135,9 @@ counter inventory for discarded heading/list/quote/code/other block roles,
 inline styles and links. `qwtxt_m5_reflow_ir` calls the standalone Layout
 library with caller-measured tokens for greedy dual-width wrapping, fixed-
 leading pagination, hanging first-line list markers and source run/byte spans.
+`qwtxt_m5_ir_to_markdown` reconstructs canonical ATX headings, nested list
+markers, blockquotes, fenced code, inline styles and links from the edited
+snapshot; re-importing checks semantic round-trip.
 
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the
