@@ -138,6 +138,8 @@ leading pagination, hanging first-line list markers and source run/byte spans.
 `qwtxt_m5_ir_to_markdown` reconstructs canonical ATX headings, nested list
 markers, blockquotes, fenced code, inline styles and links from the edited
 snapshot; re-importing checks semantic round-trip.
+Literal Markdown punctuation is backslash-escaped outside code spans, and
+inline code selects a delimiter longer than any contained backtick run.
 
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the

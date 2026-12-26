@@ -294,6 +294,30 @@ int main(void) {
             qwir_snapshot_release(again);
             qwtxt_m5_ir_free(rebuilt); rebuilt = NULL;
         }
+        {
+            static const char em[] = "A **bold \\*star\\*** and [x\\[y\\]](https://e.test) and `c\\d`.\n";
+            QwirSnapshot *a = NULL, *b = NULL;
+            uint8_t *out = NULL;
+            size_t out_size = 0u;
+            CHECK(edited != NULL &&
+                      qwtxt_m5_ir_import(ctx, &ids, (const uint8_t *)em, sizeof(em) - 1u,
+                          QWTXT_M5_FLAVOR_MARKDOWN, "UTF-8", 0u, sizeof(em) - 1u, NULL, &a) == QWIR_OK &&
+                      a != NULL &&
+                      find_string(a, ids.run, "text", "bold *star*") != QWIR_OBJECT_ID_NONE &&
+                      has_style(a, ids.run, QW_STYLE_BOLD),
+                  "legacy reader preserves literal star inside strong and link text");
+            CHECK(a != NULL && qwtxt_m5_ir_to_markdown(a, &ids, &out, &out_size) == QWIR_OK &&
+                      out != NULL && out_size > 0u &&
+                      qwtxt_m5_ir_import(ctx, &ids, out, out_size, QWTXT_M5_FLAVOR_MARKDOWN,
+                          "UTF-8", 0u, out_size, NULL, &b) == QWIR_OK && b != NULL &&
+                      find_string(b, ids.run, "text", "bold *star*") != QWIR_OBJECT_ID_NONE &&
+                      has_style(b, ids.run, QW_STYLE_BOLD) &&
+                      find_string(b, ids.run, "href", "https://e.test") != QWIR_OBJECT_ID_NONE &&
+                      has_style(b, ids.run, QW_STYLE_CODE),
+                  "writer escapes literal emphasis/link/code markers and survives semantic re-import");
+            qwtxt_m5_ir_free(out);
+            qwir_snapshot_release(a); qwir_snapshot_release(b);
+        }
         CHECK(edited != NULL && qwir_binary_encode(ctx, edited, &bytes, &bytes_size) == QWIR_OK &&
                   qwir_binary_decode(decoder, bytes, bytes_size, &roundtrip) == QWIR_OK &&
                   qwir_snapshot_revision(roundtrip) == 3u &&

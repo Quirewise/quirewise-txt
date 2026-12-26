@@ -35,6 +35,9 @@ Hard break here.
     (HERE / "m5_list_break.md").write_bytes(
         "Intro paragraph\n#not a heading\n- item with **bold**\n"
         "  continuation\n    nested deeper\n11. not ordinal?\n".encode("utf-8"))
+    (HERE / "m5_literal.md").write_bytes(
+        "Literal \\*star\\* and \\_under\\_ and \\`tick\\` and \\[bracket\\] and "
+        "backslash \\\\ and \\~\\~tildes\\~\\~ and #hash at start of text.\n".encode("utf-8"))
 
 
 if __name__ == "__main__":

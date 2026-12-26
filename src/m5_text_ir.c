@@ -464,19 +464,45 @@ static QwirStatus md_byte(QwBuffer *b, uint8_t byte) {
     return qw_buffer_append_byte(b, byte) == QW_STATUS_OK ? QWIR_OK : QWIR_E_NOMEM;
 }
 
+static QwirStatus md_escaped(QwBuffer *b, const uint8_t *data, size_t size) {
+    static const char specials[] = "\\`*_{}[]#+-!~|<>";
+    size_t i;
+    for (i = 0u; i < size; ++i) {
+        if (strchr(specials, (int)data[i]) != NULL && md_byte(b, '\\') != QWIR_OK)
+            return QWIR_E_NOMEM;
+        if (md_byte(b, data[i]) != QWIR_OK) return QWIR_E_NOMEM;
+    }
+    return QWIR_OK;
+}
+
 static QwirStatus md_inline(QwBuffer *b, const TxtRunEntry *r) {
     uint32_t flags = (uint32_t)r->flags;
     QwirStatus status = QWIR_OK;
     int link = r->href_size != 0u;
     int bold = (flags & 1u) != 0u, italic = (flags & 2u) != 0u;
     int strike = (flags & 8u) != 0u, code = (flags & 128u) != 0u;
+    size_t backticks = 1u, i;
+    if (code) {
+        size_t run = 0u;
+        for (i = 0u; i < r->text_size; ++i) {
+            if (r->text[i] == '`') { ++run; if (run + 1u > backticks) backticks = run + 1u; }
+            else run = 0u;
+        }
+    }
     if (link) status = md_byte(b, '[');
     if (status == QWIR_OK && bold) status = md_text(b, "**");
     if (status == QWIR_OK && italic) status = md_byte(b, '*');
     if (status == QWIR_OK && strike) status = md_text(b, "~~");
-    if (status == QWIR_OK && code) status = md_byte(b, '`');
-    if (status == QWIR_OK && r->text != NULL) status = md_bytes(b, r->text, r->text_size);
-    if (status == QWIR_OK && code) status = md_byte(b, '`');
+    if (status == QWIR_OK && code) {
+        size_t n;
+        for (n = 0u; n < backticks && status == QWIR_OK; ++n) status = md_byte(b, '`');
+    }
+    if (status == QWIR_OK && r->text != NULL)
+        status = code ? md_bytes(b, r->text, r->text_size) : md_escaped(b, r->text, r->text_size);
+    if (status == QWIR_OK && code) {
+        size_t n;
+        for (n = 0u; n < backticks && status == QWIR_OK; ++n) status = md_byte(b, '`');
+    }
     if (status == QWIR_OK && strike) status = md_text(b, "~~");
     if (status == QWIR_OK && italic) status = md_byte(b, '*');
     if (status == QWIR_OK && bold) status = md_text(b, "**");
