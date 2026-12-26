@@ -132,9 +132,11 @@ survive QWB save/reopen and single-run transactional edits. It does not
 replace the Txt provider. `qwtxt_m5_ir_to_plain`
 writes visible run text one LF per nonempty block and returns an explicit
 counter inventory for discarded heading/list/quote/code/other block roles,
-inline styles and links. `qwtxt_m5_reflow_ir` calls the standalone Layout
-library with caller-measured tokens for greedy dual-width wrapping, fixed-
-leading pagination, hanging first-line list markers and source run/byte spans.
+inline styles and links. `qwtxt_m5_ir_loss_details` expands that inventory to
+per-block/per-run records carrying QWIR object ids and reading order.
+`qwtxt_m5_reflow_ir` calls the standalone Layout library with caller-measured
+tokens for greedy dual-width wrapping, fixed-leading pagination, hanging
+first-line list markers and source run/byte spans.
 Explicit plain-text page-break blocks force the following nonempty block onto
 a fresh page through the same Layout pagination path.
 `qwtxt_m5_ir_to_markdown` reconstructs canonical ATX headings, nested list

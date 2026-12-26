@@ -79,6 +79,14 @@ typedef struct QwtxtM5Loss {
     uint64_t count;
 } QwtxtM5Loss;
 
+typedef struct QwtxtM5LossDetail {
+    QwtxtM5LossKind kind;
+    QwirObjectId block;
+    QwirObjectId run;      /* QWIR_OBJECT_ID_NONE for block-role losses */
+    uint64_t block_order;
+    uint64_t run_order;    /* 0 for block-role losses */
+} QwtxtM5LossDetail;
+
 /* Writes visible run text as UTF-8 plain text in block/run order, one LF per
  * nonempty block. It never invents Markdown markers. Every discarded heading,
  * list, quote, code/other block role, inline style and hyperlink is counted in
@@ -90,6 +98,13 @@ QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_to_plain(
     uint8_t **out_text, size_t *out_size, QwtxtM5Loss *losses,
     size_t loss_capacity, size_t *out_loss_count);
 QWTXT_M5_IR_API void qwtxt_m5_ir_free(void *data);
+
+/* Same ordering/inventory as the aggregate list, expanded to one record per
+ * discarded object role or run style/link. A short capacity retains the
+ * reading-order prefix and still returns the full count. Pure query. */
+QWTXT_M5_IR_API QwirStatus qwtxt_m5_ir_loss_details(
+    const QwirSnapshot *snapshot, const QwtxtM5IrIds *ids,
+    QwtxtM5LossDetail *details, size_t capacity, size_t *out_count);
 
 /* Reconstructs canonical Markdown from the structured dialect: ATX headings,
  * paragraphs, indented nested unordered/ordered list blocks with retained

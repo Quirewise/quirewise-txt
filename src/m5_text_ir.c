@@ -225,6 +225,7 @@ typedef struct TxtBlockEntry {
 } TxtBlockEntry;
 
 typedef struct TxtRunEntry {
+    QwirObjectId id;
     QwirObjectId block;
     int64_t order;
     const uint8_t *text;
@@ -361,6 +362,7 @@ QwirStatus qwtxt_m5_ir_to_plain(const QwirSnapshot *snapshot,
         } else if (info.type == ids->run) {
             QwirValue ref;
             TxtRunEntry *r = &runs[ri++];
+            r->id = info.id;
             if (qwir_snapshot_get_property(snapshot, info.id, "block", &ref) != QWIR_OK ||
                 ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->block ||
                 !txt_int(snapshot, info.id, "order", &r->order) || r->order < 0 ||
@@ -559,6 +561,7 @@ QwirStatus qwtxt_m5_ir_to_markdown(const QwirSnapshot *snapshot,
             }
         } else if (info.type == ids->run) {
             TxtRunEntry *r = &runs[ri++];
+            r->id = info.id;
             if (qwir_snapshot_get_property(snapshot, info.id, "block", &ref) != QWIR_OK ||
                 ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->block ||
                 !txt_int(snapshot, info.id, "order", &r->order) || r->order < 0 ||
@@ -648,5 +651,130 @@ QwirStatus qwtxt_m5_ir_to_markdown(const QwirSnapshot *snapshot,
 done:
     free(blocks); free(runs); free(used);
     qw_buffer_free(&out);
+    return status;
+}
+
+static void detail_add(QwtxtM5LossDetail *out, size_t capacity, size_t *count,
+                       QwtxtM5LossKind kind, QwirObjectId block, QwirObjectId run,
+                       uint64_t block_order, uint64_t run_order) {
+    if (*count < capacity) {
+        out[*count].kind = kind;
+        out[*count].block = block;
+        out[*count].run = run;
+        out[*count].block_order = block_order;
+        out[*count].run_order = run_order;
+    }
+    ++*count;
+}
+
+QwirStatus qwtxt_m5_ir_loss_details(const QwirSnapshot *snapshot,
+                                    const QwtxtM5IrIds *ids,
+                                    QwtxtM5LossDetail *details, size_t capacity,
+                                    size_t *out_count) {
+    TxtBlockEntry *blocks = NULL;
+    TxtRunEntry *runs = NULL;
+    uint8_t *used;
+    uint32_t i, total, bc = 0u, rc = 0u, docs = 0u;
+    size_t bi, ri, written = 0u;
+    QwirStatus status = QWIR_OK;
+    if (out_count != NULL) *out_count = 0u;
+    if (snapshot == NULL || ids == NULL || out_count == NULL ||
+        ids->document == QWIR_TYPE_ID_NONE || ids->block == QWIR_TYPE_ID_NONE ||
+        ids->run == QWIR_TYPE_ID_NONE || (details == NULL && capacity != 0u))
+        return QWIR_E_INVALID_ARGUMENT;
+    total = qwir_snapshot_object_count(snapshot);
+    for (i = 0u; i < total; ++i) {
+        QwirObjectInfo info;
+        if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK) continue;
+        if (info.type == ids->document) ++docs;
+        else if (info.type == ids->block) ++bc;
+        else if (info.type == ids->run) ++rc;
+    }
+    if (docs != 1u) return QWIR_E_CORRUPT;
+    blocks = (TxtBlockEntry *)calloc(bc == 0u ? 1u : bc, sizeof(*blocks));
+    runs = (TxtRunEntry *)calloc(rc == 0u ? 1u : rc, sizeof(*runs));
+    used = (uint8_t *)calloc(bc == 0u ? 1u : bc, 1u);
+    if (blocks == NULL || runs == NULL || used == NULL) { status = QWIR_E_NOMEM; goto done; }
+    bi = 0u; ri = 0u;
+    for (i = 0u; i < total; ++i) {
+        QwirObjectInfo info;
+        QwirValue ref;
+        if (qwir_snapshot_object_at(snapshot, i, &info) != QWIR_OK) continue;
+        if (info.type == ids->block) {
+            TxtBlockEntry *b = &blocks[bi++];
+            b->id = info.id;
+            if (qwir_snapshot_get_property(snapshot, info.id, "document", &ref) != QWIR_OK ||
+                ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->document ||
+                !txt_int(snapshot, info.id, "order", &b->order) || b->order < 0 ||
+                !txt_str(snapshot, info.id, "kind", (const uint8_t **)&b->kind, &b->kind_size)) {
+                status = QWIR_E_CORRUPT; goto done;
+            }
+        } else if (info.type == ids->run) {
+            TxtRunEntry *r = &runs[ri++];
+            r->id = info.id;
+            if (qwir_snapshot_get_property(snapshot, info.id, "block", &ref) != QWIR_OK ||
+                ref.kind != QWIR_VALUE_OBJECT_REF || ref.type != ids->block ||
+                !txt_int(snapshot, info.id, "order", &r->order) || r->order < 0 ||
+                !txt_int(snapshot, info.id, "flags", &r->flags) ||
+                !txt_str(snapshot, info.id, "href", &r->href, &r->href_size)) {
+                status = QWIR_E_CORRUPT; goto done;
+            }
+            r->block = ref.as.object;
+        }
+    }
+    for (bi = 0u; bi < bc; ++bi) {
+        size_t p = 0u;
+        const TxtBlockEntry *b;
+        QwtxtM5LossKind role = (QwtxtM5LossKind)0;
+        for (p = 0u; p < bc; ++p)
+            if (!used[p] && blocks[p].order == (int64_t)bi) { b = &blocks[p]; used[p] = 1u; break; }
+        if (p == bc) { status = QWIR_E_CORRUPT; goto done; }
+        if (txt_has_string(b->kind, b->kind_size, "heading")) role = QWTXT_M5_LOSS_HEADING;
+        else if (txt_has_string(b->kind, b->kind_size, "list")) role = QWTXT_M5_LOSS_LIST;
+        else if (txt_has_string(b->kind, b->kind_size, "quote")) role = QWTXT_M5_LOSS_QUOTE;
+        else if (txt_has_string(b->kind, b->kind_size, "code")) role = QWTXT_M5_LOSS_CODE;
+        else if (txt_has_string(b->kind, b->kind_size, "caption")) role = QWTXT_M5_LOSS_CAPTION;
+        else if (txt_has_string(b->kind, b->kind_size, "footnote")) role = QWTXT_M5_LOSS_FOOTNOTE;
+        else if (txt_has_string(b->kind, b->kind_size, "hr")) role = QWTXT_M5_LOSS_HR;
+        else if (txt_has_string(b->kind, b->kind_size, "page_break")) role = QWTXT_M5_LOSS_PAGE_BREAK;
+        else if (!txt_has_string(b->kind, b->kind_size, "paragraph")) {
+            status = QWIR_E_UNSUPPORTED; goto done;
+        }
+        if (role != (QwtxtM5LossKind)0)
+            detail_add(details, capacity, &written, role, b->id, QWIR_OBJECT_ID_NONE, (uint64_t)bi, 0u);
+        for (;;) {
+            size_t found = rc;
+            int64_t expected;
+            uint32_t flags;
+            for (ri = 0u; ri < rc; ++ri)
+                if (runs[ri].block == b->id) break;
+            (void)ri;
+            for (expected = 0;; ++expected) {
+                size_t q;
+                int exists = 0;
+                for (q = 0u; q < rc; ++q) {
+                    if (runs[q].block != b->id) continue;
+                    if (runs[q].order == expected) { found = q; exists = 1; break; }
+                }
+                if (!exists) break;
+                flags = (uint32_t)runs[found].flags;
+                {
+                    QwirObjectId rid = runs[found].id;
+                    if (flags & 1u) detail_add(details, capacity, &written, QWTXT_M5_LOSS_BOLD, b->id, rid, (uint64_t)bi, (uint64_t)expected);
+                    if (flags & 2u) detail_add(details, capacity, &written, QWTXT_M5_LOSS_ITALIC, b->id, rid, (uint64_t)bi, (uint64_t)expected);
+                    if (flags & 8u) detail_add(details, capacity, &written, QWTXT_M5_LOSS_STRIKE, b->id, rid, (uint64_t)bi, (uint64_t)expected);
+                    if (flags & 128u) detail_add(details, capacity, &written, QWTXT_M5_LOSS_INLINE_CODE, b->id, rid, (uint64_t)bi, (uint64_t)expected);
+                    if ((flags & ~(uint32_t)255u) != 0u || (flags & (4u | 16u | 32u | 64u)) != 0u)
+                        detail_add(details, capacity, &written, QWTXT_M5_LOSS_OTHER_STYLE, b->id, rid, (uint64_t)bi, (uint64_t)expected);
+                    if (runs[found].href_size != 0u)
+                        detail_add(details, capacity, &written, QWTXT_M5_LOSS_LINK, b->id, rid, (uint64_t)bi, (uint64_t)expected);
+                }
+            }
+            break;
+        }
+    }
+    *out_count = written;
+done:
+    free(blocks); free(runs); free(used);
     return status;
 }

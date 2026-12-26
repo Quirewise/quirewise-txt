@@ -102,6 +102,8 @@ int main(void) {
     size_t plain_size = 0u, markdown_size = 0u, bytes_size = 0u, flat_size = 0u, loss_count = 0u;
     size_t rebuilt_size = 0u;
     QwtxtM5Loss loss[4];
+    QwtxtM5LossDetail details[20];
+    size_t detail_count = 0u;
     QwirObjectId bold;
     QwirTransaction *txn = NULL;
     QwirValue v;
@@ -230,6 +232,37 @@ int main(void) {
             CHECK(qwtxt_m5_ir_to_plain(NULL, &ids, &flat, &flat_size, NULL, 0u, &loss_count) ==
                       QWIR_E_INVALID_ARGUMENT && flat == NULL && flat_size == 0u && loss_count == 0u,
                   "invalid flatten arguments clear output");
+        }
+        {
+            size_t di;
+            int bold_detail = 0, link_detail = 0;
+            QwirObjectId link_run = edited == NULL ? QWIR_OBJECT_ID_NONE :
+                find_string(edited, ids.run, "text", "link");
+            CHECK(edited != NULL && qwtxt_m5_ir_loss_details(edited, &ids,
+                      details, 20u, &detail_count) == QWIR_OK && detail_count == 16u &&
+                      details[0].kind == QWTXT_M5_LOSS_HEADING &&
+                      details[0].block_order == 0u && details[0].run == QWIR_OBJECT_ID_NONE &&
+                      details[1].kind == QWTXT_M5_LOSS_HEADING && details[1].block_order == 1u,
+                  "detailed losses expand one record per discarded block role/style in reading order");
+            for (di = 0u; di < detail_count; ++di) {
+                if (details[di].kind == QWTXT_M5_LOSS_BOLD && details[di].run == bold &&
+                    details[di].block_order == 2u && details[di].run_order == 1u) bold_detail = 1;
+                if (details[di].kind == QWTXT_M5_LOSS_LINK && details[di].run == link_run &&
+                    details[di].block_order == 2u && details[di].run_order == 9u) link_detail = 1;
+            }
+            CHECK(bold_detail != 0 && link_detail != 0 &&
+                      details[detail_count - 1u].kind == QWTXT_M5_LOSS_BOLD &&
+                      details[detail_count - 1u].block_order == 10u,
+                  "detailed loss pinpoints edited bold/link runs by object id and order, ending with quote bold");
+            detail_count = 99u;
+            CHECK(qwtxt_m5_ir_loss_details(edited, &ids, details, 2u, &detail_count) == QWIR_OK &&
+                      detail_count == 16u && details[0].kind == QWTXT_M5_LOSS_HEADING &&
+                      details[1].kind == QWTXT_M5_LOSS_HEADING,
+                  "short detail buffer preserves prefix and full loss total");
+            detail_count = 99u;
+            CHECK(qwtxt_m5_ir_loss_details(NULL, &ids, details, 20u, &detail_count) ==
+                      QWIR_E_INVALID_ARGUMENT && detail_count == 0u,
+                  "invalid detailed loss query clears count");
         }
         memset(&wide, 0, sizeof(wide)); memset(&narrow, 0, sizeof(narrow));
         memset(&ro, 0, sizeof(ro));
