@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 project(QuirewiseTxt VERSION 0.9.0 LANGUAGES C)
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+include(CTest)
+
 option(QUIREWISE_BUILD_SHARED "Build Quirewise libraries as shared libraries" OFF)
 option(QUIREWISE_TXT_BUILD_M5_ENCODING
     "Build the optional M5 plain-text encoding preprocessing target" OFF)
@@ -107,16 +111,18 @@ if(QUIREWISE_TXT_BUILD_M5_TEXT_IR)
         add_executable(quirewise_txt_m5_ir_test tests/m5_text_ir_test.c)
         target_compile_features(quirewise_txt_m5_ir_test PRIVATE c_std_11)
         target_link_libraries(quirewise_txt_m5_ir_test PRIVATE
-            Quirewise::TxtM5Ir Quirewise::TxtM5)
+            Quirewise::TxtM5Ir)
+        if(QUIREWISE_TXT_BUILD_M5_ENCODING)
+            target_link_libraries(quirewise_txt_m5_ir_test PRIVATE Quirewise::TxtM5)
+        else()
+            # The round-trip fixture uses the decoder even in an IR-only build.
+            target_sources(quirewise_txt_m5_ir_test PRIVATE src/m5_encoding.c)
+        endif()
         target_compile_definitions(quirewise_txt_m5_ir_test PRIVATE
             QWTXT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         add_test(NAME quirewise_txt_m5_ir COMMAND quirewise_txt_m5_ir_test)
     endif()
 endif()
-
-include(GNUInstallDirs)
-include(CMakePackageConfigHelpers)
-include(CTest)
 
 if(NOT TARGET Quirewise::Core)
     if(QUIREWISE_CORE_SOURCE_DIR)
