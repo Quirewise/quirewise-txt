@@ -190,7 +190,11 @@ QWTXT_M5_IR_API void qwtxt_m5_layout_free(QwtxtM5Layout *layout);
 
 /* Real scalar/cluster shaping through the standalone Shaping library for
  * words in structured TXT QWIR. The lookup supplies gid/advance_1000 per
- * Unicode scalar; no font bytes are interpreted here. Each returned glyph
+ * Unicode scalar. Passing qwtxt_m5_ttf_lookup directly with a QwtxtM5TtfFont
+ * enables font-backed substitutions in both shaping and measurement. Wrappers
+ * and custom callbacks use scalar lookup only. Windows DLL callers must use
+ * the installed target's QUIREWISE_TXT_M5_IR_SHARED definition so the imported
+ * callback has the same address as the library function. Each returned glyph
  * names its source Run and scalar range (and corresponding block byte range)
  * so combining/cluster provenance is explicit. Whitespace is not shaped. */
 typedef uint32_t (*QwtxtM5GlyphLookup)(void *user, uint32_t scalar,
