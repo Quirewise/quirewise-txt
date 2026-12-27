@@ -115,6 +115,43 @@ whenever a provider recognises the bytes (HTML claims doctype/`<html` prefixes).
 
 ## Status
 
+### M5-B optional encoding preprocessing
+
+An experimental opt-in target `-DQUIREWISE_TXT_BUILD_M5_ENCODING=ON` builds
+`Quirewise::TxtM5` (`quirewise/txt/m5_encoding.h`) for explicit UTF-16/UTF-8/
+ISO-8859-1 decoding to UTF-8 with diagnostics and budgets. It is separate
+from and does not alter the default TXT/Markdown providers. See
+[docs/M5-ENCODING.md](docs/M5-ENCODING.md).
+
+`-DQUIREWISE_TXT_BUILD_M5_TEXT_IR=ON` separately builds
+`Quirewise::TxtM5Ir` (`quirewise/txt/m5_text_ir.h`): it reads decoded UTF-8
+through the existing TXT/Markdown readers and stores Document/Block/Run
+structure in an opt-in `org.quirewise.txt` QWIR dialect. Nested lists,
+ordered markers, inline style bits, links and source encoding metadata
+survive QWB save/reopen and single-run transactional edits. It does not
+replace the Txt provider. `qwtxt_m5_ir_to_plain`
+writes visible run text one LF per nonempty block and returns an explicit
+counter inventory for discarded heading/list/quote/code/other block roles,
+inline styles and links. `qwtxt_m5_ir_loss_details` expands that inventory to
+per-block/per-run records carrying QWIR object ids and reading order.
+`qwtxt_m5_reflow_ir` calls the standalone Layout library with caller-measured
+tokens for greedy dual-width wrapping, fixed-leading pagination, hanging
+first-line list markers and source run/byte spans.
+Explicit plain-text page-break blocks force the following nonempty block onto
+a fresh page through the same Layout pagination path.
+`qwtxt_m5_ir_to_markdown` reconstructs canonical ATX headings, nested list
+markers, blockquotes, fenced code, inline styles and links from the edited
+snapshot; re-importing checks semantic round-trip.
+Literal Markdown punctuation is backslash-escaped outside code spans, and
+inline code selects a delimiter longer than any contained backtick run.
+`qwtxt_m5_shape_ir` sends QWIR word scalars through the standalone Shaping
+library with a caller glyph lookup and returns source Run, scalar span,
+source-byte range, gid, RTL bit and advance for every shaped glyph.
+`qwtxt_m5_shaped_advance` is a drop-in Layout measurement callback backed by
+that shaping path, so reflow line widths can use shaped advances directly.
+`qwtxt_m5_ttf_lookup` adapts caller-owned plain TrueType bytes through the
+standalone Font cmap/hmtx readers into a real glyph-id/advance lookup.
+
 G2 read providers: TXT is a T1 read and write target; HTML and Markdown are T1
 read targets, with their writers scheduled for G3. The package is the seed of the
 future `quirewise-text` family package, which will also own RTF (see
