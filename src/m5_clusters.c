@@ -46,6 +46,18 @@ static int cl_eq(const uint8_t *d, size_t n, const char *s) {
     return n == m && memcmp(d, s, m) == 0;
 }
 
+static QwsStatus cl_shape(const uint32_t *scalars, size_t count,
+                          QwsGlyphLookup lookup, void *user, QwsShapeWork work,
+                          QwsGlyph *glyphs, size_t *written) {
+    if (lookup == qwtxt_m5_ttf_lookup && user) {
+        const QwtxtM5TtfFont *face = (const QwtxtM5TtfFont *)user;
+        return qws_shape_truetype_run(scalars, count, lookup, user, face->data,
+                                      face->size, qwf_truetype_advance_1000,
+                                      work, glyphs, written);
+    }
+    return qws_shape_run(scalars, count, lookup, user, work, glyphs, written);
+}
+
 QwirStatus qwtxt_m5_shape_ir(const QwirSnapshot *snapshot,
                              const QwtxtM5IrIds *ids,
                              QwtxtM5GlyphLookup lookup, void *user,
@@ -199,7 +211,7 @@ QwirStatus qwtxt_m5_shape_ir(const QwirSnapshot *snapshot,
             work.order = order;
             work.words = words;
             memcpy(&qlookup, &lookup, sizeof(qlookup));
-            shaped = qws_shape_run(scalars, n, qlookup, user, work, glyphs, &got);
+            shaped = cl_shape(scalars, n, qlookup, user, work, glyphs, &got);
             if (shaped != QWS_OK || got > n) { status = QWIR_E_CORRUPT; goto word_done; }
             for (k = 0u; k < got; ++k) {
                 const QwsGlyph *g = &glyphs[k];
@@ -289,7 +301,7 @@ double qwtxt_m5_shaped_advance(void *userdata, const uint8_t *utf8, size_t size,
     work.boundaries = boundaries; work.clusters = clusters;
     work.order = order; work.words = words;
     memcpy(&lookup, &measure->lookup, sizeof(lookup));
-    shaped = qws_shape_run(scalars, n, lookup, measure->user, work, glyphs, &got);
+    shaped = cl_shape(scalars, n, lookup, measure->user, work, glyphs, &got);
     if (shaped != QWS_OK || got > n) goto failed;
     for (i = 0u; i < got; ++i) total += (double)glyphs[i].advance / 1000.0 * font_size_pts;
     free(scalars); free(order); free(words); free(boundaries); free(clusters); free(glyphs);
